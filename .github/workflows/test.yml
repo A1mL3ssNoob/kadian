@@ -32,48 +32,29 @@ jobs:
               brew install ffmpeg
               ;;
             *)
-              pick_real_ffmpeg() {
-                local picked=""
-                while IFS= read -r line; do
-                  case "$line" in
-                    */chocolatey/bin/*) ;;
-                    *) picked=$line; break ;;
-                  esac
-                done < <(find /c/ProgramData/chocolatey/lib -type f -iname ffmpeg.exe -print)
-                echo "$picked"
-              }
-              smoke_encode() {
-                python -c "import subprocess, sys, tempfile, pathlib
-with tempfile.TemporaryDirectory() as td:
-    out = pathlib.Path(td) / 't.mp4'
-    cmd = ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x48:r=30:d=1',
-           '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-map', '0:v', '-map', '1:a',
-           '-filter_threads', '1', '-threads', '1', '-c:v', 'libx264',
-           '-x264-params', 'threads=1:lookahead-threads=1', '-preset', 'veryfast',
-           '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', str(out)]
-    p = subprocess.run(cmd, stdin=subprocess.DEVNULL, timeout=20)
-    sys.exit(p.returncode)"
-              }
-              choco install ffmpeg --yes --no-progress
-              picked=$(pick_real_ffmpeg)
+              # Download BtbN's clean Windows GPL build (avoids Chocolatey shims and
+              # gyan.dev 9.1's --disable-w32threads deadlock on libx264+aac).
+              url="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip"
+              dest="$(cygpath -m "${RUNNER_TEMP:-/tmp}")/kadian-ffmpeg"
+              mkdir -p "$dest"
+              curl -fsSL "$url" -o "$dest/ffmpeg.zip"
+              python -m zipfile -e "$dest/ffmpeg.zip" "$dest"
+              picked=$(find "$dest" -type f -iname ffmpeg.exe | head -n 1)
               if [ -z "$picked" ]; then
-                echo "could not find a real ffmpeg.exe under chocolatey/lib" >&2
+                echo "could not find ffmpeg.exe in downloaded archive" >&2
                 exit 1
               fi
               bindir=$(dirname "$picked")
-              export PATH="$bindir:$PATH"
-              hash -r
-              if ! smoke_encode; then
-                echo "latest Windows ffmpeg build stalled/failed libx264+aac smoke test; falling back to 8.1.1" >&2
-                choco install ffmpeg --version=8.1.1 --allow-downgrade --force --yes --no-progress
-                picked=$(pick_real_ffmpeg)
-                bindir=$(dirname "$picked")
-                export PATH="$bindir:$PATH"
-                hash -r
-                smoke_encode
-              fi
               echo "using $picked"
               echo "$(cygpath -w "$bindir")" >> "$GITHUB_PATH"
+              export PATH="$(cygpath -u "$bindir"):$PATH"
+              hash -r
+              timeout 20 ffmpeg -nostdin -y -v error \
+                -f lavfi -i color=c=blue:s=64x48:r=30:d=1 \
+                -f lavfi -i sine=f=440:d=1 \
+                -map 0:v -map 1:a -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+                -c:a aac -shortest "$dest/smoke.mp4"
+              rm -f "$dest/smoke.mp4" "$dest/ffmpeg.zip"
               ;;
           esac
           ffmpeg -version
