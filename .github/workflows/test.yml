@@ -52,24 +52,7 @@ jobs:
               echo "$(cygpath -w "$bindir")" >> "$GITHUB_PATH"
               export PATH="$bindir:$PATH"
               hash -r
-              python - <<'PY'
-import subprocess
-import sys
-p = subprocess.Popen(
-    ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-     "-s", "2x2", "-r", "1", "-i", "-", "-frames:v", "1", "-f", "null", "-"],
-    stdin=subprocess.PIPE)
-p.stdin.write(b"\x00" * 12)
-p.stdin.close()
-try:
-    rc = p.wait(timeout=20)
-except subprocess.TimeoutExpired:
-    p.kill()
-    sys.exit("ffmpeg did not read stdin within 20s")
-if rc != 0:
-    sys.exit(f"ffmpeg stdin check failed: {rc}")
-print("ffmpeg stdin ok")
-PY
+              python -c "import subprocess,sys; p=subprocess.Popen(['ffmpeg','-y','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s','2x2','-r','1','-i','-','-frames:v','1','-f','null','-'], stdin=subprocess.PIPE); p.stdin.write(bytes(12)); p.stdin.close(); sys.exit(p.wait(timeout=20))"
               ;;
           esac
           ffmpeg -version
