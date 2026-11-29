@@ -3,8 +3,10 @@ marks.json in that folder, where an agent can read them."""
 from __future__ import annotations
 
 import http.server
+import io
 import json
 import os
+import socketserver
 import webbrowser
 from pathlib import Path
 
@@ -13,7 +15,19 @@ from .i18n import tr
 MAX_BODY = 2_000_000
 
 
-def serve(folder, port: int = 8765, open_browser: bool = False) -> None:
+class _LocalServer(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer.server_bind calls socket.getfqdn(), which reverse-resolves
+        # 127.0.0.1. With no DNS that call stalls (minutes on some CI runners)
+        # before the server ever accepts a connection.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
+
+def make_server(folder, port: int = 8765) -> _LocalServer:
+    """A local-only server for a beat-map folder. Raises SystemExit if map.json is missing."""
     root = Path(folder).resolve()
     if not (root / "map.json").is_file():
         raise SystemExit(tr(f"{root} has no map.json; make one with `kadian map` first.", f"{root} 里没有 map.json，先用 `kadian map` 生成。"))
@@ -34,8 +48,6 @@ def serve(folder, port: int = 8765, open_browser: bool = False) -> None:
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                import io
-
                 return io.BytesIO(body)
             # byte ranges, so the browser can seek inside the video
             rng = self.headers.get("Range", "")
@@ -103,7 +115,12 @@ def serve(folder, port: int = 8765, open_browser: bool = False) -> None:
         def log_message(self, *a):
             pass
 
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return _LocalServer(("127.0.0.1", port), Handler)
+
+
+def serve(folder, port: int = 8765, open_browser: bool = False) -> None:
+    httpd = make_server(folder, port)
+    root = Path(folder).resolve()
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(tr(f"beat map: {url}  (folder {root}; marks are saved to marks.json there; Ctrl+C to stop)",
              f"卡点地图：{url}  （目录 {root}；页面上的标记存进这里的 marks.json；Ctrl+C 停止）"), flush=True)

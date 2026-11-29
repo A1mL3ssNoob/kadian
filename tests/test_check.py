@@ -1,8 +1,9 @@
 """The demo edit has five planted mistakes; check must find exactly those (needs ffmpeg)."""
 import json
+import socket
 import threading
+import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 
 import pytest
 
@@ -88,25 +89,22 @@ def test_map_and_server(demo, tmp_path):
     assert data["problems"][0]["zh"] and data["problems"][0]["en"]
     assert (out / "index.html").is_file() and (out / "video.mp4").is_file()
 
-    # run the server's handler on a free port in a thread
-    started = {}
-    real = ThreadingHTTPServer.serve_forever
-
-    def capture(self, *a, **k):
-        started["srv"] = self
-        return real(self, *a, **k)
-
-    ThreadingHTTPServer.serve_forever = capture
+    httpd = serve_mod.make_server(out, 0)
+    th = threading.Thread(target=httpd.serve_forever, daemon=True)
+    th.start()
     try:
-        th = threading.Thread(target=serve_mod.serve, args=(out, 0), daemon=True)
-        th.start()
-        for _ in range(100):
-            if "srv" in started:
-                break
-            threading.Event().wait(0.05)
-        port = started["srv"].server_address[1]
+        port = httpd.server_address[1]
         base = f"http://127.0.0.1:{port}/"
-        assert json.loads(urllib.request.urlopen(base + "marks.json").read()) == []
+        marks = None
+        last_error = None
+        for _ in range(50):
+            try:
+                marks = json.loads(urllib.request.urlopen(base + "marks.json", timeout=1).read())
+                break
+            except (urllib.error.URLError, TimeoutError) as exc:
+                last_error = exc
+                threading.Event().wait(0.05)
+        assert marks == [], last_error
         req = urllib.request.Request(base + "video.mp4", headers={"Range": "bytes=10-19"})
         with urllib.request.urlopen(req) as r:
             assert r.status == 206 and len(r.read()) == 10
@@ -118,6 +116,24 @@ def test_map_and_server(demo, tmp_path):
         with pytest.raises(urllib.error.HTTPError):
             urllib.request.urlopen(bad)
     finally:
-        ThreadingHTTPServer.serve_forever = real
-        if "srv" in started:
-            started["srv"].shutdown()
+        httpd.shutdown()
+        th.join(timeout=5)
+        httpd.server_close()
+
+
+def test_serve_binds_without_reverse_dns(tmp_path, monkeypatch):
+    from kadian import serve as serve_mod
+
+    (tmp_path / "map.json").write_text("{}", encoding="utf-8")
+
+    def fail_lookup(*_args, **_kwargs):
+        raise AssertionError("socket.getfqdn should not run while binding")
+
+    monkeypatch.setattr(socket, "getfqdn", fail_lookup)
+    httpd = serve_mod.make_server(tmp_path, 0)
+    try:
+        host, port = httpd.server_address[:2]
+        assert host == "127.0.0.1" and port > 0
+        assert httpd.server_name == "127.0.0.1"
+    finally:
+        httpd.server_close()
