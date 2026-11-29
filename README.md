@@ -32,10 +32,10 @@ plan: 12 moments
 ## Install
 
 ```bash
-pip install kadian            # or, from a clone: pip install .
+pip install git+https://github.com/A1mL3ssNoob/kadian.git   # or, from a clone: pip install .
 ```
 
-Needs Python 3.9+ and [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg` and `ffprobe` on PATH). The only Python dependency is NumPy. Stem separation for the beat map is optional: `pip install "kadian[stems]"` (pulls in PyTorch and Demucs).
+Needs Python 3.9+ and [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg` and `ffprobe` on PATH). The only Python dependency is NumPy. Stem separation for the beat map is optional: `pip install "kadian[stems] @ git+https://github.com/A1mL3ssNoob/kadian.git"` (pulls in PyTorch and Demucs). The package is not on PyPI yet.
 
 ## Try it
 
@@ -88,8 +88,8 @@ kadian ranks every hit so an edit can follow the music's hierarchy:
 
 The repository is also an [Agent Skill](https://agentskills.io) and a Claude Code plugin. The skill ([skills/kadian/SKILL.md](skills/kadian/SKILL.md)) tells a model the loop (measure, plan on real hits, build from the numbers, render, check, look, hand to a person) and the rules that make an edit feel on the beat.
 
-- **Claude Code plugin**: `/plugin marketplace add <owner>/kadian` then `/plugin install kadian@kadian` (from a local clone: `/plugin marketplace add ./kadian`).
-- **Any agent that reads Agent Skills**: copy `skills/kadian` into its skills folder (for Claude Code, `~/.claude/skills/kadian`), and `pip install kadian`.
+- **Claude Code plugin**: `/plugin marketplace add A1mL3ssNoob/kadian` then `/plugin install kadian@kadian` (from a local clone: `/plugin marketplace add ./kadian`).
+- **Any agent that reads Agent Skills**: copy `skills/kadian` into its skills folder (for Claude Code, `~/.claude/skills/kadian`), and `pip install git+https://github.com/A1mL3ssNoob/kadian.git`.
 
 ## How accurate
 

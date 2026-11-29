@@ -32,10 +32,10 @@ video.mp4：30 帧/秒，755 帧（25.17 秒），640x360
 ## 安装
 
 ```bash
-pip install kadian            # 或者在仓库目录里：pip install .
+pip install git+https://github.com/A1mL3ssNoob/kadian.git   # 或者在仓库目录里：pip install .
 ```
 
-需要 Python 3.9 以上和 [FFmpeg](https://ffmpeg.org/download.html)（`ffmpeg`、`ffprobe` 在 PATH 里）。Python 依赖只有 NumPy。卡点地图的拆轨是可选的：`pip install "kadian[stems]"`（会装 PyTorch 和 Demucs）。
+需要 Python 3.9 以上和 [FFmpeg](https://ffmpeg.org/download.html)（`ffmpeg`、`ffprobe` 在 PATH 里）。Python 依赖只有 NumPy。卡点地图的拆轨是可选的：`pip install "kadian[stems] @ git+https://github.com/A1mL3ssNoob/kadian.git"`（会装 PyTorch 和 Demucs）。包还没发到 PyPI。
 
 ## 先试一下
 
@@ -86,8 +86,8 @@ kadian map demo/video.mp4 --plan demo/plan.json --music demo/music.wav --out dem
 
 这个仓库同时是一个 [Agent Skill](https://agentskills.io) 和一个 Claude Code 插件。Skill（[skills/kadian/SKILL.md](skills/kadian/SKILL.md)）告诉模型按什么顺序做（先量音乐、在真实重音上做计划、按数字搭画面、渲染、检查、看帧、交给人看），以及哪些规矩能让剪辑「看起来」卡在点上。
 
-- **Claude Code 插件**：`/plugin marketplace add <owner>/kadian`，再 `/plugin install kadian@kadian`（本地克隆的话：`/plugin marketplace add ./kadian`）。
-- **其他支持 Agent Skills 的 agent**：把 `skills/kadian` 拷进它的 skills 目录（Claude Code 是 `~/.claude/skills/kadian`），再 `pip install kadian`。
+- **Claude Code 插件**：`/plugin marketplace add A1mL3ssNoob/kadian`，再 `/plugin install kadian@kadian`（本地克隆的话：`/plugin marketplace add ./kadian`）。
+- **其他支持 Agent Skills 的 agent**：把 `skills/kadian` 拷进它的 skills 目录（Claude Code 是 `~/.claude/skills/kadian`），再 `pip install git+https://github.com/A1mL3ssNoob/kadian.git`。
 
 ## 准不准
 

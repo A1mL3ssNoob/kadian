@@ -2,7 +2,7 @@
 name: kadian
 description: Sync video edits to music (卡点 / 踩点). Measures a track's real tempo, beat grid, bar lines, sections and drum hits to the millisecond, checks frame by frame whether the cuts and animations in a rendered video land on them, and builds a beat map page where a person can watch, solo stems and mark problems. Use when cutting or animating video to music (montages, trailers, teasers, ads, lyric or motion-graphics videos; Remotion, ffmpeg, After Effects, Premiere, CapCut/剪映 edits), when choosing cut times from a soundtrack, when conforming generated music to a video, or when someone says a video is not on the beat (没卡上点 / 卡点不准 / 不踩点). Needs the kadian CLI and FFmpeg.
 license: MIT
-compatibility: Python 3.9+, FFmpeg on PATH. Optional stem separation needs PyTorch (pip install "kadian[stems]").
+compatibility: Python 3.9+, FFmpeg on PATH. Optional stem separation needs PyTorch (`pip install "kadian[stems] @ git+https://github.com/A1mL3ssNoob/kadian.git"`).
 ---
 
 # kadian: put the edit on the beat
@@ -12,7 +12,7 @@ You cannot hear the music and you cannot see which frame changes. Every timing d
 ## Setup
 
 ```bash
-kadian --version || pip install kadian     # also: pip install . from a clone of the repo
+kadian --version || pip install git+https://github.com/A1mL3ssNoob/kadian.git   # also: pip install . from a clone
 ffmpeg -version                             # must be on PATH
 ```
 

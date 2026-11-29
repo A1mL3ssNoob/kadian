@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
 dependencies = ["numpy>=1.22"]
-authors = [{ name = "kadian contributors" }]
+authors = [{ name = "A1mL3ssNoob" }]
 keywords = ["beat", "beat-sync", "music", "video", "editing", "onset", "tempo", "remotion", "ffmpeg", "agent-skills", "卡点"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -23,6 +23,10 @@ classifiers = [
   "Topic :: Multimedia :: Sound/Audio :: Analysis",
   "Topic :: Multimedia :: Video",
 ]
+
+[project.urls]
+Homepage = "https://github.com/A1mL3ssNoob/kadian"
+Repository = "https://github.com/A1mL3ssNoob/kadian"
 
 [project.optional-dependencies]
 stems = ["demucs>=4.0"]

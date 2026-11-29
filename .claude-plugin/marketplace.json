@@ -1,7 +1,7 @@
 {
   "name": "kadian",
   "description": "kadian: beat-sync tools and skill for video editing",
-  "owner": { "name": "kadian contributors" },
+  "owner": { "name": "A1mL3ssNoob" },
   "plugins": [
     {
       "name": "kadian",

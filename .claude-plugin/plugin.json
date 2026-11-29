@@ -3,7 +3,7 @@
   "displayName": "kadian · beat sync",
   "version": "0.1.0",
   "description": "Put video edits on the beat (卡点): measure the music's real beat grid and hits, check a rendered video frame by frame, and review it on a beat map.",
-  "author": { "name": "kadian contributors" },
+  "author": { "name": "A1mL3ssNoob" },
   "license": "MIT",
   "keywords": ["video", "music", "beat-sync", "editing", "remotion", "ffmpeg", "卡点"]
 }
