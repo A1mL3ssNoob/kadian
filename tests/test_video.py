@@ -16,8 +16,8 @@ def _numbered_video(path, n=90, fps=30):
         for k in range(n):
             f.write(bytes([20 + (k % 23) * 10]) * (w * h))
     try:
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{w}x{h}", "-r", str(fps), "-i", str(raw),
-                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-g", "15", str(path)], check=True)
+        subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{w}x{h}", "-r", str(fps), "-i", str(raw),
+                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-g", "15", str(path)], check=True, stdin=subprocess.DEVNULL)
     finally:
         raw.unlink(missing_ok=True)
 
@@ -51,8 +51,8 @@ def test_audio_that_starts_late_is_on_the_video_clock(tmp_path):
     synth.render_video(vid, 30, 9.0, lambda f: 0, size=(64, 48))
     # PCM, because AAC adds its own few-ms priming offset (which check reports, as it should)
     muxed = tmp_path / "muxed.mov"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(vid), "-itsoffset", "0.5", "-i", str(wav), "-map", "0:v", "-map", "1:a",
-                    "-c:v", "copy", "-c:a", "pcm_s16le", str(muxed)], check=True)
+    subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(vid), "-itsoffset", "0.5", "-i", str(wav), "-map", "0:v", "-map", "1:a",
+                    "-c:v", "copy", "-c:a", "pcm_s16le", str(muxed)], check=True, stdin=subprocess.DEVNULL)
     x = media.load_audio(wav, 22050)
     y = media.load_audio(muxed, 22050)
     off = check.estimate_offset(x, y, 22050)

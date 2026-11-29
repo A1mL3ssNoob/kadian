@@ -34,7 +34,10 @@ def _tool(name: str) -> str:
 
 
 def _run(cmd: list[str]) -> bytes:
-    p = subprocess.run(cmd, capture_output=True)
+    # stdin is closed: without -nostdin, ffmpeg waits on the keyboard and hangs in CI.
+    if Path(cmd[0]).name.lower().startswith("ffmpeg"):
+        cmd = [cmd[0], "-nostdin", *cmd[1:]]
+    p = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
         msg = p.stderr.decode("utf-8", "replace").strip().splitlines()
         raise MediaError(" ".join(msg[-3:]) or f"{cmd[0]} failed")
@@ -65,7 +68,7 @@ def _ffmpeg_to_file(cmd: list[str], dest) -> None:
     try:
         # -y: dest is created first so it can be replaced. Without it, ffmpeg
         # refuses the existing file and still exits 0.
-        proc = subprocess.run([cmd[0], "-y", *cmd[1:], str(dest)], stderr=err_file)
+        proc = subprocess.run([cmd[0], "-nostdin", "-y", *cmd[1:], str(dest)], stderr=err_file, stdin=subprocess.DEVNULL)
         err = stderr_text(err_file)
     finally:
         err_file.close()
