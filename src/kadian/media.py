@@ -55,6 +55,34 @@ def stderr_text(handle) -> str:
     return handle.read().decode("utf-8", "replace").strip()
 
 
+def _ffmpeg_to_file(cmd: list[str], dest) -> None:
+    """Run ffmpeg, writing its raw output to dest.
+
+    The common Windows build sets --disable-w32threads and deadlocks when a long
+    raw stream is a pipe. A file does not.
+    """
+    err_file = stderr_file()
+    try:
+        # -y: dest is created first so it can be replaced. Without it, ffmpeg
+        # refuses the existing file and still exits 0.
+        proc = subprocess.run([cmd[0], "-y", *cmd[1:], str(dest)], stderr=err_file)
+        err = stderr_text(err_file)
+    finally:
+        err_file.close()
+    if proc.returncode != 0 or err.startswith("File "):
+        raise MediaError(err or "ffmpeg failed")
+
+
+def _ffmpeg_raw(cmd: list[str]) -> bytes:
+    tmp = tempfile.NamedTemporaryFile(prefix="kadian-", delete=False)
+    tmp.close()
+    try:
+        _ffmpeg_to_file(cmd, tmp.name)
+        return Path(tmp.name).read_bytes()
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
 def _check_file(path) -> str:
     p = Path(path)
     if not p.is_file():
@@ -113,8 +141,8 @@ def load_audio(path, sr: int = 22050, channels: int = 1) -> np.ndarray:
     info = probe(path)
     if info["audio"] is None:
         raise MediaError(tr(f"{path} has no audio stream.", f"{path} 里没有声音。"))
-    raw = _run([_tool("ffmpeg"), "-v", "error", "-i", path, "-map", "0:a:0", "-af", "aresample=async=1:first_pts=0",
-                "-ac", str(channels), "-ar", str(sr), "-f", "f32le", "-"])
+    raw = _ffmpeg_raw([_tool("ffmpeg"), "-v", "error", "-i", path, "-map", "0:a:0", "-af", "aresample=async=1:first_pts=0",
+                       "-ac", str(channels), "-ar", str(sr), "-f", "f32le"])
     x = np.frombuffer(raw, dtype=np.float32).astype(np.float64)
     if channels > 1:
         x = x[: len(x) // channels * channels].reshape(-1, channels)
@@ -161,41 +189,34 @@ def video_features(path, width: int = 128, fps: float | None = None, blocks: tup
     w = max(cols * 2, int(round(width / cols)) * cols)
     h = max(rows * 2, int(round(w * aspect / rows)) * rows)
     cmd = [_tool("ffmpeg"), "-v", "error", "-i", path, "-map", "0:v:0",
-           "-vf", f"fps=fps={rate_text}:start_time=0,scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"]
-    err_file = stderr_file()
+           "-vf", f"fps=fps={rate_text}:start_time=0,scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo"]
+    tmp = tempfile.NamedTemporaryFile(prefix="kadian-", suffix=".raw", delete=False)
+    tmp.close()
     try:
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err_file)
+        _ffmpeg_to_file(cmd, tmp.name)
         size = w * h
         diff, local, luma = [], [], []
         prev = None
-        assert p.stdout is not None
-        while True:
-            buf = p.stdout.read(size * 64)
-            if not buf:
-                break
-            while len(buf) % size:
-                more = p.stdout.read(size - len(buf) % size)
-                if not more:
-                    buf = buf[: len(buf) // size * size]
+        with open(tmp.name, "rb") as raw:
+            while True:
+                buf = raw.read(size * 64)
+                if not buf:
                     break
-                buf += more
-            frames = np.frombuffer(buf, np.uint8).reshape(-1, h, w).astype(np.float32)
-            for f in frames:
-                luma.append(float(f.mean()))
-                if prev is None:
-                    diff.append(0.0)
-                    local.append(0.0)
-                else:
-                    d = np.abs(f - prev)
-                    diff.append(float(d.mean()))
-                    local.append(float(d.reshape(rows, h // rows, cols, w // cols).mean(axis=(1, 3)).max()))
-                prev = f
-        p.wait()
-        err = stderr_text(err_file)
+                if len(buf) % size:
+                    buf = buf[: len(buf) // size * size]
+                frames = np.frombuffer(buf, np.uint8).reshape(-1, h, w).astype(np.float32)
+                for f in frames:
+                    luma.append(float(f.mean()))
+                    if prev is None:
+                        diff.append(0.0)
+                        local.append(0.0)
+                    else:
+                        d = np.abs(f - prev)
+                        diff.append(float(d.mean()))
+                        local.append(float(d.reshape(rows, h // rows, cols, w // cols).mean(axis=(1, 3)).max()))
+                    prev = f
     finally:
-        err_file.close()
-    if p.returncode != 0 and not diff:
-        raise MediaError(err or "ffmpeg failed")
+        Path(tmp.name).unlink(missing_ok=True)
     return {"fps": float(rate), "n": len(diff), "duration": len(diff) / float(rate), "width": v["width"], "height": v["height"],
             "variable_rate": v["variable"], "diff": np.array(diff), "local": np.array(local), "luma": np.array(luma)}
 
@@ -216,8 +237,8 @@ def grab_frames(path, frames: list[int], fps: float, width: int = 240) -> list[n
     seek = max(0.0, lo / fps - 1.0)
     cmd = [_tool("ffmpeg"), "-v", "error", "-ss", f"{seek:.6f}", "-copyts", "-i", path, "-map", "0:v:0",
            "-vf", f"fps=fps={fps},select='between(pts,{lo},{hi})',scale={w}:{h}:flags=lanczos,format=rgb24",
-           "-fps_mode", "passthrough", "-f", "rawvideo", "-"]
-    raw = _run(cmd)
+           "-fps_mode", "passthrough", "-f", "rawvideo"]
+    raw = _ffmpeg_raw(cmd)
     imgs = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
     if not len(imgs):
         raise MediaError(tr("No frames in that range.", "这个范围里没有画面。"))

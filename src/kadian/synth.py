@@ -187,28 +187,30 @@ def render_video(path, fps, duration, scene_at, overlays=(), audio=None, size=(6
     """scene_at(frame) -> scene number; overlays: callables (img, frame) drawing on top."""
     w, h = size
     n = int(round(duration * fps))
-    cmd = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-"]
-    if audio is not None:
-        cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-g", str(int(fps)), str(path)]
-    err_file = media.stderr_file()
+    # A file, not a pipe: the usual Windows FFmpeg build (--disable-w32threads)
+    # deadlocks while reading a long rawvideo stdin.
+    raw_path = Path(str(path) + ".raw")
     try:
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err_file)
-        assert p.stdin is not None
-        try:
+        with raw_path.open("wb") as raw:
             for f in range(n):
                 img = _scene(scene_at(f), f, w, h)
                 for draw in overlays:
                     draw(img, f)
-                p.stdin.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
+                raw.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
+        cmd = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", str(raw_path)]
+        if audio is not None:
+            cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-g", str(int(fps)), str(path)]
+        err_file = media.stderr_file()
+        try:
+            proc = subprocess.run(cmd, stderr=err_file)
+            err = media.stderr_text(err_file)
         finally:
-            p.stdin.close()
-        rc = p.wait()
-        err = media.stderr_text(err_file)
+            err_file.close()
+        if proc.returncode != 0:
+            raise media.MediaError(err or "ffmpeg failed")
     finally:
-        err_file.close()
-    if rc != 0:
-        raise media.MediaError(err or "ffmpeg failed")
+        raw_path.unlink(missing_ok=True)
 
 
 def make_demo(out_dir, fps=30):

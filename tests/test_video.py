@@ -11,12 +11,15 @@ from .conftest import needs_ffmpeg
 def _numbered_video(path, n=90, fps=30):
     """Frame k is flat grey at a level that encodes k."""
     w, h = 64, 48
-    p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
-                          "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-g", "15", str(path)], stdin=subprocess.PIPE)
-    for k in range(n):
-        p.stdin.write(bytes([20 + (k % 23) * 10]) * (w * h))
-    p.stdin.close()
-    assert p.wait() == 0
+    raw = path.with_suffix(".raw")
+    with raw.open("wb") as f:
+        for k in range(n):
+            f.write(bytes([20 + (k % 23) * 10]) * (w * h))
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{w}x{h}", "-r", str(fps), "-i", str(raw),
+                        "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-g", "15", str(path)], check=True)
+    finally:
+        raw.unlink(missing_ok=True)
 
 
 @needs_ffmpeg
