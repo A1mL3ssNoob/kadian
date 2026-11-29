@@ -197,12 +197,21 @@ def assemble(spec, out_path, music=None, music_offset: float | None = None, fps:
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    script_file = tempfile.NamedTemporaryFile(prefix="kadian-asm-", suffix=".txt", mode="w", encoding="utf-8", delete=False)
+    graph = ";".join(filter_lines)
+    script_path = None
     err_file = media.stderr_file()
     try:
-        script_file.write(";\n".join(filter_lines))
-        script_file.close()
-        cmd += ["-filter_complex_script", script_file.name, "-map", "[vout]"]
+        # Use inline -filter_complex (universal across FFmpeg 4..9+; -filter_complex_script was removed in FFmpeg 9).
+        # Only fall back to -/filter_complex file for huge graphs approaching OS command-line limits.
+        if len(graph) <= 20000:
+            cmd += ["-filter_complex", graph]
+        else:
+            sf = tempfile.NamedTemporaryFile(prefix="kadian-asm-", suffix=".txt", mode="w", encoding="utf-8", delete=False)
+            sf.write(graph)
+            sf.close()
+            script_path = Path(sf.name)
+            cmd += ["-/filter_complex", sf.name]
+        cmd += ["-map", "[vout]"]
         if a_map:
             cmd += ["-map", a_map, "-c:a", "aac", "-b:a", "192k"]
         cmd += ["-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-c:v", "libx264",
@@ -212,7 +221,8 @@ def assemble(spec, out_path, music=None, music_offset: float | None = None, fps:
         err = media.stderr_text(err_file)
     finally:
         err_file.close()
-        Path(script_file.name).unlink(missing_ok=True)
+        if script_path is not None:
+            script_path.unlink(missing_ok=True)
     if proc.returncode != 0:
         raise media.MediaError(err or "ffmpeg assemble failed")
 
