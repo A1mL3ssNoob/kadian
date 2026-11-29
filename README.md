@@ -27,22 +27,93 @@ plan: 12 moments
    22.527s  f676   big hit (a new section starts, bar 12 beat 1) with nothing happening on screen. ...
 ```
 
-![The beat map: music lanes, the picture's frame-by-frame change, planned moments and what to fix](docs/beatmap.png)
+![The beat map workbench: music lanes, frame-by-frame picture change, planned moments and findings](docs/beatmap.png)
 
-## Install
+## Quick start (just tell your AI)
 
-```bash
-pip install git+https://github.com/A1mL3ssNoob/kadian.git   # or, from a clone: pip install .
+Paste this into Claude Code, Cursor, Codex, Gemini CLI, or any coding agent:
+
+```text
+Install the kadian beat-sync CLI and Agent Skill from https://github.com/A1mL3ssNoob/kadian and verify it works.
 ```
 
-Needs Python 3.9+ and [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg` and `ffprobe` on PATH). The only Python dependency is NumPy. Stem separation for the beat map is optional: `pip install "kadian[stems] @ git+https://github.com/A1mL3ssNoob/kadian.git"` (pulls in PyTorch and Demucs). The package is not on PyPI yet.
+---
 
-## Try it
+## For AI Agents: Install & Operating Guide
+
+> **If a user asked you to install or use `kadian` (or gave you `A1mL3ssNoob/kadian`), follow these exact steps.**
+
+### 1. Install the CLI and verify FFmpeg
+
+```bash
+python -m pip install git+https://github.com/A1mL3ssNoob/kadian.git
+kadian --version
+ffmpeg -version && ffprobe -version
+```
+
+- Requires Python 3.9+ and FFmpeg (`ffmpeg` + `ffprobe` on `PATH`). The only Python dependency is `numpy`.
+- If `ffmpeg` is missing, install it first (`winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS, `sudo apt install -y ffmpeg` on Ubuntu/Debian).
+- Only install Demucs stem separation if the user asks for drum/bass/vocal splitting: `python -m pip install "kadian[stems] @ git+https://github.com/A1mL3ssNoob/kadian.git"` (pulls PyTorch).
+
+### 2. Install the Agent Skill (`skills/kadian`)
+
+Copy the entire `skills/kadian/` folder (**including `SKILL.md` and `references/`**) into your host's skills directory:
+
+| Agent / IDE | Where to install |
+|---|---|
+| **Claude Code (plugin)** | `/plugin marketplace add A1mL3ssNoob/kadian` then `/plugin install kadian@kadian` |
+| **Claude Code (skill folder)** | `~/.claude/skills/kadian` |
+| **Codex CLI** | `~/.codex/skills/kadian` (or project `.agents/skills/kadian`) |
+| **Cursor** | `~/.cursor/skills/kadian` (or project `.cursor/skills/kadian`) |
+| **Gemini CLI / Antigravity / other Agent Skills hosts** | `~/.gemini/skills/kadian` or `.agents/skills/kadian` |
+
+Quick copy from GitHub (replace `<SKILLS_DIR>` with the target directory above):
+
+```bash
+# macOS / Linux
+git clone --depth 1 https://github.com/A1mL3ssNoob/kadian.git /tmp/kadian-repo && mkdir -p <SKILLS_DIR> && cp -R /tmp/kadian-repo/skills/kadian <SKILLS_DIR>/kadian && rm -rf /tmp/kadian-repo
+```
+
+```powershell
+# Windows PowerShell
+git clone --depth 1 https://github.com/A1mL3ssNoob/kadian.git "$env:TEMP\kadian-repo"; New-Item -ItemType Directory -Force -Path "<SKILLS_DIR>" | Out-Null; Copy-Item -Recurse -Force "$env:TEMP\kadian-repo\skills\kadian" "<SKILLS_DIR>\kadian"; Remove-Item -Recurse -Force "$env:TEMP\kadian-repo"
+```
+
+### 3. Smoke-test before replying to the user
+
+```bash
+kadian --version
+kadian demo /tmp/kadian-smoke && kadian brief /tmp/kadian-smoke/music.wav --fps 30 && rm -rf /tmp/kadian-smoke
+```
+
+Report back: installed `kadian` version, FFmpeg availability, and the exact path where `skills/kadian` was installed.
+
+### 4. Operating contract when making a beat-synced video
+
+Always read [skills/kadian/SKILL.md](skills/kadian/SKILL.md) first (plus [code-video.md](skills/kadian/references/code-video.md), [rules.md](skills/kadian/references/rules.md), and [plan-format.md](skills/kadian/references/plan-format.md)). Core autonomous loop:
+
+```bash
+kadian brief music.wav --fps 30 --json brief.json                                         # 1. listen once (tempo, sections, drops, breaks, tier-1 anchors)
+kadian conform music.wav --duration 20 --out soundtrack.wav                               # 2. if music length doesn't fit: whole-bar splice + auto grid verify
+kadian clip clip1.mp4 --fps 30                                                            # 3. if editing footage/AI clips: active bounds, hidden cuts, action peaks
+kadian plan soundtrack.wav --check plan.json --fps 30 --strict                            # 4. 0.5 s pre-render check (or draft with --pace/--clips, repair with --snap)
+kadian assemble shots.json --music soundtrack.wav --out out.mp4 --plan-out plan.json      # 5. assemble footage/images (or code-render with Remotion from beats.json)
+kadian check out.mp4 --plan plan.json --music soundtrack.wav --strict --sheets diag       # 6. audit render + visually inspect diag/*.png; fix until exit code 0
+```
+
+Three non-negotiable rules:
+1. **Never compute cut times from a nominal BPM** — always use measured timestamps/frames from `brief`/`beats`/`hits`.
+2. **Never hand-write `ffmpeg acrossfade`** to trim or splice music — use `kadian conform` so bar grids stay sample-exact.
+3. **Never deliver before `kadian check --strict` exits 0** — it catches A/V sync offset (>= 35 ms), frame drift, ease-in early peaks, hierarchy inversion, crowded cuts, and monotonous beat pulsing.
+
+---
+
+## Try it manually
 
 ```bash
 kadian demo demo                     # a small project with five planted timing mistakes
-kadian beats demo/music.wav --fps 30
-kadian check demo/video.mp4 --plan demo/plan.json --music demo/music.wav
+kadian brief demo/music.wav --fps 30
+kadian check demo/video.mp4 --plan demo/plan.json --music demo/music.wav --sheets demo/diag
 kadian map demo/video.mp4 --plan demo/plan.json --music demo/music.wav --out demo/map --serve
 ```
 
@@ -90,31 +161,25 @@ kadian ranks every hit so an edit can follow the music's hierarchy:
 
 `kind` is `cut` (a hard cut, must be exactly on its frame), `hit` (something visible happens; its biggest change should be on that frame) or `tick` (small, checked against the music only). Full format: [plan-format.md](skills/kadian/references/plan-format.md).
 
-## As an agent skill
-
-The repository is also an [Agent Skill](https://agentskills.io) and a Claude Code plugin. The skill ([skills/kadian/SKILL.md](skills/kadian/SKILL.md)) tells a model the loop (measure, plan on real hits, build from the numbers, render, check, look, hand to a person) and the rules that make an edit feel on the beat.
-
-- **Claude Code plugin**: `/plugin marketplace add A1mL3ssNoob/kadian` then `/plugin install kadian@kadian` (from a local clone: `/plugin marketplace add ./kadian`).
-- **Any agent that reads Agent Skills**: copy `skills/kadian` into its skills folder (for Claude Code, `~/.claude/skills/kadian`), and `pip install git+https://github.com/A1mL3ssNoob/kadian.git`.
-
 ## How accurate
 
-Tested on synthetic drums and video whose every event time is known (`pytest`, under 30 s):
+Tested on synthetic drums and video whose every event time is known (`pytest`, 45 tests, under 30 s):
 
-- attack times within 2 ms of the truth, no false hits on a kick/snare/hat groove;
+- attack times within 2 ms of the truth, no false hits on a kick/snare/hat groove, snares separated from kicks (`mid` vs `low`);
 - tempo within 0.005 BPM, every beat within 2 ms, bar lines on the right beat, at 97–140 BPM with first beats from 0.01 to 1.9 s;
 - a tempo that drifts 96 → 112 BPM is detected as moving and tracked beat by beat within 5 ms;
-- cuts found on their exact frame; frame grabs return exactly the frame asked for;
-- the offset between a music file and the sound inside a video measured within 1 ms.
+- whole-bar `conform` splices keep post-splice beat grid residual under 1 ms;
+- cuts (including isoluminant RGB color cuts) found on their exact frame; frame grabs return exactly the frame asked for;
+- the offset between a music file and the sound inside a video measured within 1 ms and enforced by `--strict`.
 
 On a real 64-second teaser (AI-generated music, 60 fps, 140 planned moments) the whole check takes about 4 seconds.
 
 ## Limits
 
-- One straight grid per track when the tempo is steady; a moving tempo is tracked beat by beat and flagged, but rubato and free time need a person's ear.
+- One straight grid per track when the tempo is steady; a moving tempo is tracked beat by beat and flagged, but rubato and free time remain approximate.
 - The tempo can come out at double or half speed (the output says when that is likely); pass `--bpm`.
-- Bands from the mix (low / mid / high) are approximate; use stems for kick / snare / hat.
-- kadian measures timing. Whether a cut is a good cut is still a human call; that is what the beat map is for.
+- Bands from the mix (`low` / `mid` / `high`) are approximate when instruments overlap; pass `--stems DIR` (after `kadian stems`) for exact kick / snare / hat / bass / vocals roles.
+- kadian verifies timing, sync, hierarchy, and technical rhythm quality; creative taste (which shot tells the story best) still benefits from visual inspection via `--sheets`, `preview`, or `map`.
 
 ## Development
 

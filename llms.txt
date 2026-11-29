@@ -1,0 +1,35 @@
+# kadian
+
+> Autonomous beat-sync (卡点) CLI + Agent Skill for AI video creation.
+> Repo: https://github.com/A1mL3ssNoob/kadian
+
+## Agent Install Steps
+
+1. Install CLI (Python 3.9+, NumPy only; requires `ffmpeg` & `ffprobe` on PATH):
+   `python -m pip install git+https://github.com/A1mL3ssNoob/kadian.git`
+   (Optional Demucs stems: `python -m pip install "kadian[stems] @ git+https://github.com/A1mL3ssNoob/kadian.git"`)
+2. Install Skill folder `skills/kadian/` (including `SKILL.md` and `references/`) into your agent's skills directory:
+   - Claude Code plugin: `/plugin marketplace add A1mL3ssNoob/kadian` -> `/plugin install kadian@kadian`
+   - Claude Code manual: `~/.claude/skills/kadian`
+   - Codex CLI: `~/.codex/skills/kadian` or `.agents/skills/kadian`
+   - Cursor: `~/.cursor/skills/kadian` or `.cursor/skills/kadian`
+   - Gemini CLI / Antigravity / generic Agent Skills: `~/.gemini/skills/kadian` or `.agents/skills/kadian`
+3. Verify:
+   `kadian --version && ffmpeg -version`
+
+## Skill Entry Points
+
+- `skills/kadian/SKILL.md`: Main autonomous beat-sync workflow & rules
+- `skills/kadian/references/code-video.md`: `kadian assemble` shotlist schema + Remotion code guide
+- `skills/kadian/references/plan-format.md`: `plan.json` / CSV schema
+- `skills/kadian/references/rules.md`: Timing, A/V sync, and generated-music rules
+
+## Core Autonomous Loop
+
+1. `kadian brief MUSIC --fps 30 --json brief.json` — tempo, warnings, sections, drops, breaks/cutouts, tier-1 anchors
+2. `kadian conform MUSIC --duration SEC --out soundtrack.wav` — whole-bar splicing with pre-downbeat crossfade & grid verify
+3. `kadian clip CLIP --fps 30` — scan source clips for active range, hidden internal cuts, action peaks
+4. `kadian plan soundtrack.wav --check plan.json --fps 30 --strict` — 0.5s pre-render plan check (or `--pace`/`--clips` draft, `--snap` repair)
+5. `kadian assemble shots.json --music soundtrack.wav --out out.mp4 --plan-out plan.json` — frame-accurate footage/image montage (or Remotion/code render)
+6. `kadian check out.mp4 --plan plan.json --music soundtrack.wav --strict --sheets diag --json check.json` — strict audit + diagnostic PNG strips; loop until exit code 0
+7. Optional review: `kadian preview out.mp4 --out preview.mp4` (1s click-track MP4) or `kadian map ... --serve` (interactive beat-map workbench)
