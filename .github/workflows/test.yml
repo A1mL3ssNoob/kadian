@@ -33,8 +33,43 @@ jobs:
               ;;
             *)
               choco install ffmpeg --yes --no-progress
-              echo 'C:\ProgramData\chocolatey\bin' >> "$GITHUB_PATH"
-              export PATH="/c/ProgramData/chocolatey/bin:$PATH"
+              # The chocolatey shim does not forward stdin, so rawvideo encodes hang.
+              # Use the real ffmpeg.exe that the package unpacked.
+              picked=""
+              while IFS= read -r line; do
+                case "$line" in
+                  */chocolatey/bin/*) ;;
+                  *) picked=$line; break ;;
+                esac
+              done < <(find /c/ProgramData/chocolatey/lib -type f -iname ffmpeg.exe -print)
+              if [ -z "$picked" ]; then
+                echo "could not find a real ffmpeg.exe under chocolatey/lib" >&2
+                find /c/ProgramData/chocolatey/lib -iname 'ffmpeg*' -print >&2 || true
+                exit 1
+              fi
+              bindir=$(dirname "$picked")
+              echo "using $picked"
+              echo "$(cygpath -w "$bindir")" >> "$GITHUB_PATH"
+              export PATH="$bindir:$PATH"
+              hash -r
+              python - <<'PY'
+import subprocess
+import sys
+p = subprocess.Popen(
+    ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+     "-s", "2x2", "-r", "1", "-i", "-", "-frames:v", "1", "-f", "null", "-"],
+    stdin=subprocess.PIPE)
+p.stdin.write(b"\x00" * 12)
+p.stdin.close()
+try:
+    rc = p.wait(timeout=20)
+except subprocess.TimeoutExpired:
+    p.kill()
+    sys.exit("ffmpeg did not read stdin within 20s")
+if rc != 0:
+    sys.exit(f"ffmpeg stdin check failed: {rc}")
+print("ffmpeg stdin ok")
+PY
               ;;
           esac
           ffmpeg -version
