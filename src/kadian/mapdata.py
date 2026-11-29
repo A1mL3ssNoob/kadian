@@ -58,10 +58,7 @@ def stem_lanes(stem_dir, sr: int) -> tuple[dict, dict]:
                 continue
             item = {"t": round(float(t), 4), "s": round(float(s), 2)}
             if name == "drums":
-                i = int(round(t * on.fps)) + 2
-                sl = slice(max(0, i - 1), min(len(on.mid), i + 2))
-                mid, high = float(on.mid[sl].max()), float(on.high[sl].max())
-                item["c"] = "kick" if b == "low" else ("snare" if mid >= 0.5 * high else "hat")
+                item["c"] = "kick" if b == "low" else ("snare" if b == "mid" else "hat")
             elif name == "bass":
                 item["note"] = pitch(x, sr, t, 30, 300)
             else:

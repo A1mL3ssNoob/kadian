@@ -91,7 +91,7 @@ def cmd_beats(a):
 def cmd_hits(a):
     from . import music
 
-    m = music.analyze_file(a.audio, bpm=a.bpm, meter=a.meter, bar_line=a.bar_line, offset=a.offset)
+    m = music.analyze_file(a.audio, bpm=a.bpm, meter=a.meter, bar_line=a.bar_line, offset=a.offset, stems=a.stems)
     t1 = a.to if a.to is not None else m.duration
     rows = [x for x in m.accents if a.start <= x["t"] <= t1 and x["tier"] <= a.tier]
     if m.grid:
@@ -100,16 +100,82 @@ def cmd_hits(a):
     print(tr("tier 1 = structural (section start, drop, the strongest hits) / 2 = strong / 3 = light. band: low = kick/bass, mid = snare/chords, high = hats/cymbals/bright snares.",
              "第 1 层 = 结构重拍（段落开始、高潮、最重的几下）/ 2 = 重音 / 3 = 轻音。频段：low = 底鼓/贝斯，mid = 军鼓/和弦，high = 镲/明亮的军鼓。"))
     fps = a.fps
-    hdr = tr("    time   ", "    时间   ") + ("frame  " if fps else "") + tr("bar.beat  grid  band  tier  strength   dB", "小节.拍   网格  频段  层   强度       dB")
+    has_role = any("role" in x for x in rows)
+    hdr = tr("    time   ", "    时间   ") + ("frame  " if fps else "") + tr("bar.beat  grid  band  ", "小节.拍   网格  频段  ") + (tr("role   ", "乐器   ") if has_role else "") + tr("tier  strength   dB", "层   强度       dB")
     print(hdr)
     for x in rows:
         pos = f'{x.get("bar", "")}.{x.get("beat", 1):.2f}'.rstrip("0").rstrip(".") if "bar" in x else ""
         fr = f"f{round(x['t'] * fps):<5d} " if fps else ""
-        print(f"  {x['t']:8.3f}  {fr}{pos:<9} {x.get('grid', ''):<5} {x['band']:<5} {x['tier']:<5} {x['strength']:4.2f} {_bar(x['strength'], 12):<12} {x['db']:6.1f}"
+        rl = f"{x.get('role', ''):<6} " if has_role else ""
+        print(f"  {x['t']:8.3f}  {fr}{pos:<9} {x.get('grid', ''):<5} {x['band']:<5} {rl}{x['tier']:<5} {x['strength']:4.2f} {_bar(x['strength'], 12):<12} {x['db']:6.1f}"
               + (f"  {x['why']}" if x.get("why") else ""))
     print(tr(f"{len(rows)} attacks", f"{len(rows)} 个起音"))
     if a.json:
         _out({"file": a.audio, "from": a.start, "to": t1, "fps": fps, "attacks": [dict(x, frame=round(x["t"] * fps)) if fps else x for x in rows]}, a.json)
+    return 0
+
+
+# ---------------------------------------------------------------- brief / plan / conform
+
+def cmd_brief(a):
+    from . import music
+
+    m = music.analyze_file(a.audio, bpm=a.bpm, meter=a.meter, bar_line=a.bar_line, offset=a.offset, stems=a.stems)
+    b = music.build_brief(m, fps=a.fps, pace=a.pace, clips=a.clips)
+    print(music.format_brief(b))
+    if a.plan_out:
+        from . import plan as plan_mod
+
+        skel = b.get("suggested_plan") or plan_mod.suggest_plan(m, fps=a.fps, pace=a.pace or "medium", clips=a.clips)
+        _out(skel, a.plan_out)
+    if a.json:
+        _out(b, a.json)
+    return 0
+
+
+def cmd_plan(a):
+    from . import music, plan as plan_mod
+
+    m = music.analyze_file(a.audio, bpm=a.bpm, meter=a.meter, bar_line=a.bar_line, offset=a.offset, stems=a.stems)
+    if a.check:
+        moments = plan_mod.load(a.check, fps=a.fps)
+        report = plan_mod.check_plan(moments, m, fps=a.fps)
+        print(plan_mod.format_plan_check(report))
+        if a.snap:
+            snapped, changes = plan_mod.snap_plan(moments, m, fps=a.fps)
+            _out(snapped, a.snap)
+            print(tr(f"snapped {len(changes)} moments to measured hits.", f"已将 {len(changes)} 个卡点对齐到真实起音。"))
+            if a.json:
+                report["snapped_changes"] = changes
+        if a.json:
+            _out(report, a.json)
+        if a.strict and report["summary"]["problems"]:
+            return 1
+        return 0
+
+    skel = plan_mod.suggest_plan(m, fps=a.fps, pace=a.pace, clips=a.clips, t0=a.start, t1=a.to)
+    ms = skel["moments"]
+    print(tr(f"{a.audio}: drafted {len(ms)} moments on real hits", f"{a.audio}：已在真实起音上生成 {len(ms)} 个候选卡点"))
+    for x in ms:
+        fr = f" f{x['frame']:<5d}" if "frame" in x else ""
+        print(f"  {x['t']:7.3f}s{fr}  w={x['weight']}  t{x['tier']}  {x['name']}")
+    out_path = a.out or a.json
+    if out_path:
+        _out(skel, out_path)
+    return 0
+
+
+def cmd_conform(a):
+    from . import audioedit
+
+    res = audioedit.conform(
+        a.audio, a.out, bars=a.bars, duration=a.duration, fade_ms=a.fade_ms,
+        tail_s=a.tail, fade_out_ms=a.fade_out_ms, allow_loop=a.allow_loop,
+        bpm=a.bpm, meter=a.meter, bar_line=a.bar_line,
+    )
+    print(audioedit.format_conform(res))
+    if a.json:
+        _out(res, a.json)
     return 0
 
 
@@ -143,11 +209,15 @@ def cmd_sections(a):
     if m.drops:
         print(tr("drops (level and bass jump up on a bar line and stay): ", "高潮进入点（小节线上响度和低频跳起来并保持）：")
               + ", ".join(tr(f"bar {d['bar']} at {d['t']:.3f} s (+{d['rise_db']:.0f} dB)", f"第 {d['bar']} 小节 {d['t']:.3f} 秒（+{d['rise_db']:.0f} dB）") for d in m.drops))
+    if m.breaks:
+        print(tr("breaks / cutouts: ", "间歇 / 高潮前留白：")
+              + ", ".join(tr(f"bar {x['from_bar']} {x['t']:.3f}-{x['end']:.3f} s (-{x['drop_db']:.0f} dB" + (", before drop" if x.get("before_drop") else "") + ")",
+                             f"第 {x['from_bar']} 小节 {x['t']:.3f}-{x['end']:.3f} 秒（-{x['drop_db']:.0f} dB" + ("，高潮前" if x.get("before_drop") else "") + "）") for x in m.breaks))
     t1 = [x for x in m.accents if x["tier"] == 1]
     if t1:
         print(tr("structural hits (tier 1): ", "结构重拍（第 1 层）：") + ", ".join(f"{x['t']:.3f}" for x in t1))
     if a.json:
-        _out({"file": a.audio, "bpm": g.bpm, "bars": m.bars, "sections": m.sections, "drops": m.drops, "tier1": t1}, a.json)
+        _out({"file": a.audio, "bpm": g.bpm, "bars": m.bars, "sections": m.sections, "drops": m.drops, "breaks": m.breaks, "tier1": t1}, a.json)
     return 0
 
 
@@ -200,15 +270,95 @@ def cmd_frames(a):
     return 0
 
 
+# ---------------------------------------------------------------- clip / assemble / preview
+
+def cmd_clip(a):
+    from . import visual
+
+    info = visual.inspect_clip(a.video, fps=a.fps, top_peaks=a.peaks)
+    act = info["active"]
+    print(tr(
+        f"{a.video}: {info['fps']:g} fps, {info['frames']} frames ({info['duration']:.2f}s), {info['width']}x{info['height']}"
+        + (" [VFR]" if info["variable_rate"] else ""),
+        f"{a.video}：{info['fps']:g} 帧/秒，{info['frames']} 帧（{info['duration']:.2f} 秒），{info['width']}x{info['height']}"
+        + (" [可变帧率]" if info["variable_rate"] else ""),
+    ))
+    print(tr(
+        f"  active range: {act['start_t']:.3f}-{act['end_t']:.3f}s (f{act['start_frame']}-f{act['end_frame']})",
+        f"  有效画面区间：{act['start_t']:.3f}-{act['end_t']:.3f} 秒（f{act['start_frame']}-f{act['end_frame']}）",
+    ))
+    if info["internal_cuts"]:
+        print(tr("  internal hard cuts (avoid crossing unless intended): ", "  素材内部自带硬切（避免无意跨过）：")
+              + ", ".join(f"f{c['frame']} ({c['t']:.3f}s)" for c in info["internal_cuts"]))
+    else:
+        print(tr("  internal hard cuts: none (single continuous shot)", "  素材内部硬切：无（单镜头连续画面）"))
+    if info["action_peaks"]:
+        print(tr("  top action/motion peaks (candidates for align_source_t):", "  主要动作峰值（可用作 align_source_t 对齐拍点）："))
+        for p in info["action_peaks"]:
+            print(f"    f{p['frame']:<5d} {p['t']:7.3f}s  strength {p['strength']:.2f} {_bar(p['strength'], 16)}")
+    if a.json:
+        _out(info, a.json)
+    return 0
+
+
+def cmd_assemble(a):
+    from . import assemble
+
+    res = assemble.assemble(
+        a.shots, a.out, music=a.music, music_offset=a.music_offset, fps=a.fps,
+        width=a.width, height=a.height, fit=a.fit, plan_out=a.plan_out,
+    )
+    print(assemble.format_assemble(res))
+    if a.json:
+        _out(res, a.json)
+    return 0
+
+
+def cmd_preview(a):
+    from . import audioedit
+
+    res = audioedit.make_preview(
+        a.video, a.out, music=a.music, music_offset=a.music_offset,
+        click_gain=a.click_gain, bpm=a.bpm, meter=a.meter, bar_line=a.bar_line,
+    )
+    bpm_s = f"{res['bpm']:.3f} BPM, " if res["bpm"] else ""
+    print(tr(
+        f"wrote click-track preview {res['out']} ({bpm_s}{res['clicks']} beat clicks, {res['drops']} drop accents).",
+        f"已写入带节拍提示音的预览片 {res['out']}（{bpm_s}{res['clicks']} 下拍点提示，{res['drops']} 个高潮重音提示）。",
+    ))
+    if a.json:
+        _out(res, a.json)
+    return 0
+
+
 # ---------------------------------------------------------------- check / map / serve
 
 def cmd_check(a):
     from . import check
 
-    r, _, _ = check.run(a.video, a.plan, music=a.music, music_offset=a.music_offset, fps=a.fps, bpm=a.bpm, meter=a.meter, bar_line=a.bar_line, plan_fps=a.plan_fps)
+    r, _, _ = check.run(a.video, a.plan, music=a.music, music_offset=a.music_offset, fps=a.fps, bpm=a.bpm,
+                        meter=a.meter, bar_line=a.bar_line, plan_fps=a.plan_fps, stems=a.stems)
     print(check.format_report(r))
+    probs = check.problems(r)
+    sheets = []
+    if a.sheets and probs:
+        from . import sheet
+
+        sheets = sheet.make_diagnostic_sheets(a.video, r, probs, a.sheets)
+        if sheets:
+            print()
+            print(tr(f"diagnostic frame strips written to {a.sheets} ({len(sheets)} images; gold = beat frame, red = actual peak):",
+                     f"问题诊断拼图已写到 {a.sheets}（{len(sheets)} 张；金框 = 目标拍帧，红框 = 实际变化峰值帧）："))
+            for s in sheets:
+                print(f"  {s['path']}  ({s['what']}, f{s['frame']})")
     if a.json:
-        r["problems"] = [{"t": p["t"], "frame": p["frame"], "what": p["what"], "text": check.describe(p, r["video"]["fps"])} for p in check.problems(r)]
+        fps = r["video"]["fps"]
+        r["problems"] = [
+            {"t": p["t"], "frame": p["frame"], "what": p["what"], "text": check.describe(p, fps), "fix": check.fix_hint(p, fps)}
+            for p in probs
+        ]
+        if sheets:
+            r["sheets"] = sheets
         print()
         _out(r, a.json)
     if a.strict and r["summary"]["problems"]:
@@ -288,6 +438,48 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", metavar="PATH", help=tr("write every beat to a JSON file ('-' for stdout)", "把每一拍写进 JSON（'-' 表示输出到屏幕）"))
     p.set_defaults(fn=cmd_beats)
 
+    p = sub.add_parser("brief", help=tr("compact musical brief (tempo, form, drops, breaks, anchors + optional cue skeleton)", "一站式音乐简报（速度、段落、高潮、留白、结构重拍 + 可选卡点骨架）"))
+    p.add_argument("audio")
+    p.add_argument("--fps", type=float)
+    p.add_argument("--pace", choices=("slow", "medium", "fast"), help=tr("also propose a cue skeleton at this pace", "同时按这个节奏档位生成候选卡点骨架"))
+    p.add_argument("--clips", type=int, help=tr("propose a cue skeleton for this many shots", "按指定镜头数量生成候选卡点骨架"))
+    p.add_argument("--plan-out", metavar="PATH", help=tr("write the suggested plan skeleton to PATH (JSON)", "把候选卡点骨架写成 plan JSON"))
+    p.add_argument("--offset", type=float, default=0.0)
+    p.add_argument("--stems", help=tr("folder with drums.wav, bass.wav, etc. for exact kick/snare/hat roles", "拆轨目录（含 drums.wav 等），用于精确标出底鼓/军鼓/镲"))
+    _music_args(p)
+    p.add_argument("--json", metavar="PATH")
+    p.set_defaults(fn=cmd_brief)
+
+    p = sub.add_parser("plan", help=tr("draft a cue plan from real hits, or check/snap a plan BEFORE rendering", "在真实起音上起草卡点计划，或在渲染前快速预检/自动吸附计划"))
+    p.add_argument("audio")
+    p.add_argument("--check", metavar="PLAN", help=tr("pre-render check an existing plan (JSON/CSV) against the music", "渲染前预检已有计划文件（JSON/CSV）"))
+    p.add_argument("--snap", metavar="OUT", help=tr("with --check: write a repaired plan snapped onto real hits", "配合 --check：把偏离的卡点自动吸附到真实起音并写出"))
+    p.add_argument("--strict", action="store_true", help=tr("with --check: exit 1 if problems are found", "配合 --check：发现问题时以状态 1 退出"))
+    p.add_argument("--pace", choices=("slow", "medium", "fast"), default="medium")
+    p.add_argument("--clips", type=int, help=tr("target number of cuts/moments when drafting", "起草计划时的目标镜头/卡点数"))
+    p.add_argument("--from", dest="start", type=float, default=0.0)
+    p.add_argument("--to", type=float)
+    p.add_argument("--fps", type=float)
+    p.add_argument("--offset", type=float, default=0.0)
+    p.add_argument("--stems", help=tr("stem folder for exact instrument roles", "拆轨目录"))
+    p.add_argument("--out", metavar="PATH", help=tr("write drafted plan JSON to PATH", "写出生成的计划 JSON"))
+    _music_args(p)
+    p.add_argument("--json", metavar="PATH")
+    p.set_defaults(fn=cmd_plan)
+
+    p = sub.add_parser("conform", help=tr("cut/splice music by whole bars to fit a target length, keeping the beat grid intact", "按整小节无损裁切/拼接配乐以匹配视频时长，拼接后自动复测拍子网格"))
+    p.add_argument("audio")
+    p.add_argument("--out", required=True, help=tr("output audio file (.wav recommended)", "输出音频文件（推荐 .wav）"))
+    p.add_argument("--bars", help=tr("bar ranges to keep, e.g. '1-4,8-12'", "要保留的小节范围，如 '1-4,8-12'"))
+    p.add_argument("--duration", type=float, help=tr("target duration in seconds (auto-picks whole bars keeping intro & drop)", "目标时长（秒），自动挑选整小节保留前奏与高潮"))
+    p.add_argument("--allow-loop", action="store_true", help=tr("allow repeating the groove section when target duration is longer than the track", "目标时长超过原曲时允许按整小节循环高能段"))
+    p.add_argument("--fade-ms", type=float, default=15.0, help=tr("pre-downbeat equal-power crossfade length in ms (default 15)", "拍前等功率交叉淡化毫秒数（默认 15）"))
+    p.add_argument("--tail", type=float, default=1.0, help=tr("seconds of decay tail to keep past the last bar line (default 1.0)", "最后一小节线后保留的自然尾音秒数（默认 1.0）"))
+    p.add_argument("--fade-out-ms", type=float, default=300.0, help=tr("fade-out at the end of the tail in ms (default 300)", "结尾淡出毫秒数（默认 300）"))
+    _music_args(p)
+    p.add_argument("--json", metavar="PATH")
+    p.set_defaults(fn=cmd_conform)
+
     p = sub.add_parser("hits", help=tr("every attack with its strength, band and place in the bar", "每个起音的强弱、频段和在小节里的位置"))
     p.add_argument("audio")
     p.add_argument("--from", dest="start", type=float, default=0.0)
@@ -295,6 +487,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tier", type=int, default=3, choices=(1, 2, 3), help=tr("only tiers up to this (1 = structural only)", "只列到这一层（1 = 只看结构重拍）"))
     p.add_argument("--fps", type=float)
     p.add_argument("--offset", type=float, default=0.0)
+    p.add_argument("--stems", help=tr("folder with drums.wav, bass.wav, etc. for exact kick/snare/hat roles", "拆轨目录（含 drums.wav 等）"))
     _music_args(p)
     p.add_argument("--json", metavar="PATH")
     p.set_defaults(fn=cmd_hits)
@@ -328,6 +521,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", help="PNG path")
     p.set_defaults(fn=cmd_frames)
 
+    p = sub.add_parser("clip", help=tr("inspect a source video clip before cutting: active bounds, internal cuts, action peaks", "剪辑前扫描单条素材：有效画面区间、隐藏内部硬切、动作峰值帧"))
+    p.add_argument("video")
+    p.add_argument("--fps", type=float)
+    p.add_argument("--peaks", type=int, default=8, help=tr("max action peaks to list (default 8)", "最多列出几个动作峰值（默认 8）"))
+    p.add_argument("--json", metavar="PATH")
+    p.set_defaults(fn=cmd_clip)
+
+    p = sub.add_parser("assemble", help=tr("frame-accurate montage assembly from a shotlist JSON (video clips + images) with music", "按分镜表 JSON 帧精确拼装视频/图片素材并混入配乐，同步输出 plan.json"))
+    p.add_argument("shots", help=tr("shotlist JSON path", "分镜表 JSON 路径"))
+    p.add_argument("--out", required=True, help=tr("output MP4 path", "输出 MP4 路径"))
+    p.add_argument("--music", help=tr("music file to mux (overrides 'music' in shotlist)", "混入的配乐文件（覆盖分镜表里的 music）"))
+    p.add_argument("--music-offset", type=float, help=tr("music start offset in seconds", "配乐起始偏移（秒）"))
+    p.add_argument("--fps", type=float)
+    p.add_argument("--width", type=int)
+    p.add_argument("--height", type=int)
+    p.add_argument("--fit", choices=("cover", "contain"), help=tr("how to fit mismatched aspect ratios (default cover)", "宽高比不一致时的适配方式（默认 cover 裁满）"))
+    p.add_argument("--plan-out", metavar="PATH", help=tr("also write the exact matching plan.json to PATH", "同步把精确对应的 plan.json 写到该路径"))
+    p.add_argument("--json", metavar="PATH")
+    p.set_defaults(fn=cmd_assemble)
+
+    p = sub.add_parser("preview", help=tr("fast click-track MP4 (-c:v copy) to ear-check beat sync in seconds", "快速生成带节拍提示音的预览 MP4（画面无损直拷贝），10 秒一耳验卡点"))
+    p.add_argument("video")
+    p.add_argument("--out", required=True, help=tr("output preview MP4 path", "输出预览 MP4 路径"))
+    p.add_argument("--music", help=tr("external music file (default: video's own sound)", "外部配乐文件（默认用视频自带声音）"))
+    p.add_argument("--music-offset", type=float, default=0.0)
+    p.add_argument("--click-gain", type=float, default=0.35, help=tr("metronome click loudness 0..1 (default 0.35)", "节拍提示音量 0..1（默认 0.35）"))
+    _music_args(p)
+    p.add_argument("--json", metavar="PATH")
+    p.set_defaults(fn=cmd_preview)
+
     for name, fn, hlp in (("check", cmd_check, tr("does a rendered video land on its music? plan vs picture vs music", "成片卡没卡上点：计划、画面、音乐三方对照")),
                           ("map", cmd_map, tr("build the beat map: a page to watch, listen and mark problems", "生成卡点地图：能看、能听、能打标记的网页"))):
         p = sub.add_parser(name, help=hlp)
@@ -339,6 +562,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--plan-fps", type=float, help=tr("frame rate for plan moments given as frames, if not the video's", "计划里按帧号写的卡点用的帧率（不是视频帧率时）"))
         _music_args(p)
         if name == "check":
+            p.add_argument("--stems", help=tr("folder with drums.wav, bass.wav, etc.", "拆轨目录"))
+            p.add_argument("--sheets", metavar="DIR", help=tr("write diagnostic PNG contact strips around flagged problems into DIR (for AI visual self-check)", "把问题点前后帧诊断拼图输出到 DIR（供多模态 AI 视觉自检）"))
             p.add_argument("--json", metavar="PATH")
             p.add_argument("--strict", action="store_true", help=tr("exit with status 1 when anything needs fixing", "有要改的地方就以状态 1 退出"))
         else:
@@ -388,11 +613,13 @@ def main(argv=None) -> int:
     if not getattr(a, "cmd", None):
         ap.print_help()
         return 0
+    from .assemble import AssembleError
+    from .audioedit import EditError
     from .media import MediaError
     from .plan import PlanError
 
     try:
         return a.fn(a) or 0
-    except (MediaError, PlanError) as e:
+    except (MediaError, PlanError, EditError, AssembleError) as e:
         print(tr(f"error: {e}", f"出错：{e}"), file=sys.stderr)
         return 2

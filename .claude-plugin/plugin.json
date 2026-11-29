@@ -2,7 +2,7 @@
   "name": "kadian",
   "displayName": "kadian · beat sync",
   "version": "0.1.0",
-  "description": "Put video edits on the beat (卡点): measure the music's real beat grid and hits, check a rendered video frame by frame, and review it on a beat map.",
+  "description": "Autonomous beat-sync (卡点) toolkit for AI video creation: measure real beats/drops/breaks, conform music by whole bars, scan clips, pre-check plans, assemble frame-accurate montages, and self-audit renders with diagnostic sheets.",
   "author": { "name": "A1mL3ssNoob" },
   "license": "MIT",
   "keywords": ["video", "music", "beat-sync", "editing", "remotion", "ffmpeg", "卡点"]

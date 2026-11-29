@@ -191,12 +191,15 @@ def write_wav(path, x: np.ndarray, sr: int, bits: int = 16) -> None:
             w.writeframes(np.round(x * 32767).astype("<i2").tobytes())
 
 
-def video_features(path, width: int = 128, fps: float | None = None, blocks: tuple[int, int] = (6, 8)) -> dict:
-    """Stream the picture once, small and grey, and measure for every frame:
-    - diff: mean absolute change from the previous frame (0-255 scale), the whole picture;
+def video_features(path, width: int = 96, fps: float | None = None, blocks: tuple[int, int] = (6, 8)) -> dict:
+    """Stream the picture once, small RGB, and measure for every frame:
+    - diff: mean absolute RGB change from the previous frame (0-255 scale, catches color flashes
+      as well as luminance jumps, and matches grayscale diff on monochrome frames);
     - local: the largest mean change inside any one block of a rows x cols grid, so a small
       element that pops in still shows;
-    - luma: mean brightness.
+    - luma: mean brightness;
+    - hist_diff: normalized L1 RGB histogram change (0-100), stays low during smooth camera pans
+      and spikes sharply on real scene cuts.
     Frame i is the frame on screen at i / fps seconds.
     """
     path = _check_file(path)
@@ -213,14 +216,16 @@ def video_features(path, width: int = 128, fps: float | None = None, blocks: tup
     w = max(cols * 2, int(round(width / cols)) * cols)
     h = max(rows * 2, int(round(w * aspect / rows)) * rows)
     cmd = [_tool("ffmpeg"), "-v", "error", "-i", path, "-map", "0:v:0",
-           "-vf", f"fps=fps={rate_text}:start_time=0,scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo"]
+           "-vf", f"fps=fps={rate_text}:start_time=0,scale={w}:{h}:flags=area,format=rgb24", "-f", "rawvideo"]
     tmp = tempfile.NamedTemporaryFile(prefix="kadian-", suffix=".raw", delete=False)
     tmp.close()
     try:
         _ffmpeg_to_file(cmd, tmp.name)
-        size = w * h
-        diff, local, luma = [], [], []
+        size = w * h * 3
+        diff, local, luma, hist_diff = [], [], [], []
         prev = None
+        prev_h = None
+        n_pix = float(w * h)
         with open(tmp.name, "rb") as raw:
             while True:
                 buf = raw.read(size * 64)
@@ -228,21 +233,29 @@ def video_features(path, width: int = 128, fps: float | None = None, blocks: tup
                     break
                 if len(buf) % size:
                     buf = buf[: len(buf) // size * size]
-                frames = np.frombuffer(buf, np.uint8).reshape(-1, h, w).astype(np.float32)
-                for f in frames:
-                    luma.append(float(f.mean()))
+                frames = np.frombuffer(buf, np.uint8).reshape(-1, h, w, 3)
+                for f_u8 in frames:
+                    f = f_u8.astype(np.float32)
+                    luma.append(float((0.299 * f[:, :, 0] + 0.587 * f[:, :, 1] + 0.114 * f[:, :, 2]).mean()))
+                    # 16-bin per-channel RGB histogram (48 bins total)
+                    q = (f_u8 >> 4).reshape(-1, 3)
+                    cur_h = np.concatenate([np.bincount(q[:, c], minlength=16) for c in range(3)]).astype(np.float32) / (3.0 * n_pix)
                     if prev is None:
                         diff.append(0.0)
                         local.append(0.0)
+                        hist_diff.append(0.0)
                     else:
-                        d = np.abs(f - prev)
+                        d = np.abs(f - prev).mean(axis=2)
                         diff.append(float(d.mean()))
                         local.append(float(d.reshape(rows, h // rows, cols, w // cols).mean(axis=(1, 3)).max()))
+                        hist_diff.append(float(np.abs(cur_h - prev_h).sum() * 50.0))  # 0..100
                     prev = f
+                    prev_h = cur_h
     finally:
         Path(tmp.name).unlink(missing_ok=True)
     return {"fps": float(rate), "n": len(diff), "duration": len(diff) / float(rate), "width": v["width"], "height": v["height"],
-            "variable_rate": v["variable"], "diff": np.array(diff), "local": np.array(local), "luma": np.array(luma)}
+            "variable_rate": v["variable"], "diff": np.array(diff), "local": np.array(local), "luma": np.array(luma),
+            "hist_diff": np.array(hist_diff)}
 
 
 def grab_frames(path, frames: list[int], fps: float, width: int = 240) -> list[np.ndarray]:

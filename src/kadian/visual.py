@@ -28,6 +28,7 @@ class Picture:
     diff: np.ndarray
     local: np.ndarray
     luma: np.ndarray
+    hist_diff: np.ndarray = field(default_factory=lambda: np.zeros(0))
     variable_rate: bool = False
     events: list = field(default_factory=list)
 
@@ -66,13 +67,15 @@ def analyze(path, fps: float | None = None) -> Picture:
     diff, local = f["diff"], f["local"]
     change = diff + local / 3.0
     pic = Picture(fps=f["fps"], n=f["n"], width=f["width"], height=f["height"], change=change, diff=diff,
-                  local=local, luma=f["luma"], variable_rate=f["variable_rate"])
+                  local=local, luma=f["luma"], hist_diff=f.get("hist_diff", np.zeros_like(diff)),
+                  variable_rate=f["variable_rate"])
     pic.events = find_events(pic)
     return pic
 
 
 def find_events(pic: Picture, min_strength: float = 0.06) -> list[dict]:
     s, d = pic.change, pic.diff
+    h = pic.hist_diff if len(pic.hist_diff) == len(s) else np.zeros_like(s)
     out = []
     for i in range(1, len(s)):
         nxt = s[i + 1] if i + 1 < len(s) else -1.0
@@ -83,10 +86,71 @@ def find_events(pic: Picture, min_strength: float = 0.06) -> list[dict]:
             continue
         base_d = _baseline(d, i)
         neighbours = max(d[i - 1], d[i + 1] if i + 1 < len(d) else 0.0)
-        cut = d[i] >= max(8.0, 4 * base_d + 3) and d[i] >= 2.5 * neighbours
+        pixel_cut = d[i] >= max(8.0, 4 * base_d + 3) and d[i] >= 2.5 * neighbours
+        base_h = _baseline(h, i)
+        h_neigh = max(h[i - 1], h[i + 1] if i + 1 < len(h) else 0.0)
+        hist_cut = h[i] >= max(30.0, 4 * base_h + 12.0) and h[i] >= 2.2 * h_neigh and d[i] >= 6.0
+        cut = pixel_cut or hist_cut
         out.append({"frame": i, "t": round(i / pic.fps, 4), "kind": "cut" if cut else "change", "strength": round(st, 3),
-                    "change": round(float(s[i]), 2)})
+                    "change": round(float(s[i]), 2), "hist_diff": round(float(h[i]), 1)})
     return out
+
+
+def inspect_clip(path, fps: float | None = None, top_peaks: int = 8) -> dict:
+    """Analyze a source video clip BEFORE cutting it into a montage:
+    finds usable active bounds (skipping leading/trailing black or frozen frames),
+    hidden internal hard cuts (common in stock/AI-generated clips), and top motion/action peaks
+    whose frames can be aligned to a beat."""
+    pic = analyze(path, fps=fps)
+    n = pic.n
+    # Usable range: frames that are neither near-black nor dead-frozen at head/tail
+    active = [i for i in range(n) if pic.luma[i] >= 8.0 and (i == 0 or pic.change[i] >= 0.35 or (i + 1 < n and pic.change[i + 1] >= 0.35))]
+    if active:
+        a0, a1 = active[0], active[-1]
+    else:
+        a0, a1 = 0, max(0, n - 1)
+
+    internal_cuts = [e for e in pic.events if e["kind"] == "cut" and 1 < e["frame"] < n - 1]
+    # Motion / action peaks (non-cut peaks or big visual shifts spaced >= 0.35s apart)
+    min_gap = max(1, int(round(0.35 * pic.fps)))
+    cands = sorted(pic.events, key=lambda e: -e["strength"])
+    peaks = []
+    for e in cands:
+        if e["kind"] == "cut":
+            continue
+        if len(peaks) >= top_peaks:
+            break
+        if all(abs(e["frame"] - p["frame"]) >= min_gap for p in peaks):
+            peaks.append(e)
+    peaks.sort(key=lambda e: e["frame"])
+
+    # Segments bounded by internal cuts so AI can pick a clean cut-free sub-clip
+    bounds = [a0] + [c["frame"] for c in internal_cuts if a0 < c["frame"] < a1] + [a1 + 1]
+    segments = []
+    for s0, s1 in zip(bounds, bounds[1:]):
+        dur = (s1 - s0) / pic.fps
+        if dur >= 0.1:
+            seg_d = pic.change[s0:s1]
+            segments.append({
+                "start_frame": int(s0), "end_frame": int(s1),
+                "start_t": round(s0 / pic.fps, 4), "end_t": round(s1 / pic.fps, 4),
+                "duration": round(dur, 4),
+                "mean_motion": round(float(seg_d.mean()) if len(seg_d) else 0.0, 2),
+            })
+
+    return {
+        "path": str(path),
+        "fps": pic.fps,
+        "frames": n,
+        "duration": round(pic.duration, 4),
+        "width": pic.width,
+        "height": pic.height,
+        "variable_rate": pic.variable_rate,
+        "active": {"start_frame": int(a0), "end_frame": int(a1), "start_t": round(a0 / pic.fps, 4), "end_t": round(a1 / pic.fps, 4)},
+        "internal_cuts": internal_cuts,
+        "segments": segments,
+        "action_peaks": peaks,
+    }
 
 
 def table(pic: Picture, t0: float, t1: float) -> list[dict]:

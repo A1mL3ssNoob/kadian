@@ -122,7 +122,10 @@ def detect(x: np.ndarray, sr: int = SR, rel: float = 1.4, min_gap: float = 0.045
     freqs = np.fft.rfftfreq(NFFT, 1 / sr)
     p2 = mag.astype(np.float64) ** 2
     tot = p2.sum(axis=1) + 1e-20
-    bass_db = rms_db + 10 * np.log10(np.maximum(p2[:, freqs < LOW_HZ].sum(axis=1) / tot, 1e-9))
+    low_e = p2[:, freqs < LOW_HZ].sum(axis=1)
+    mid_e = p2[:, (freqs >= LOW_HZ) & (freqs < HIGH_HZ)].sum(axis=1)
+    high_e = p2[:, freqs >= HIGH_HZ].sum(axis=1)
+    bass_db = rms_db + 10 * np.log10(np.maximum(low_e / tot, 1e-9))
     highs_db = rms_db + 10 * np.log10(np.maximum(p2[:, freqs >= 5000].sum(axis=1) / tot, 1e-9))
     del p2
     res = Onsets(sr=sr, fps=fps, env=env, low=low, mid=mid, high=high, rms_db=rms_db, bass_db=bass_db, highs_db=highs_db)
@@ -155,22 +158,26 @@ def detect(x: np.ndarray, sr: int = SR, rel: float = 1.4, min_gap: float = 0.045
     nms = len(envs["low"])
     times, bandlist, levels = [], [], []
     for i in keep:
-        band = _band_of(low, mid, high, i)
         # time it on the envelope where it stands out most (relative rise), which is not always
         # the band that carries the most power: a hat over a held bass note is clearest up high
         sl = slice(max(0, i - 1), i + 2)
         tb = ("low", "mid", "high")[int(np.argmax([low[sl].max(), mid[sl].max() * 0.8, high[sl].max() * 0.7]))]
         tc = i * HOP / sr
         t = _attack(envs[tb], tc, ms, nms)
-        if t is None and tb != band:
-            t = _attack(envs[band], tc, ms, nms)
+        if t is None:
+            fb = _band_of(low_e, mid_e, high_e, low, mid, high, i)
+            if fb != tb:
+                t = _attack(envs[fb], tc, ms, nms)
         if t is None:
             t = _attack(envs["low"], tc, ms, nms)
         if t is None:
             t = tc - 0.012
-        times.append(max(0.0, t))
+        t = max(0.0, t)
+        c = int(round(t * fps))
+        band = _band_of(low_e, mid_e, high_e, low, mid, high, c)
+        times.append(t)
         bandlist.append(band)
-        a = int(max(0.0, t) * sr)
+        a = int(t * sr)
         seg = x[a : a + int(0.06 * sr)]
         levels.append(20 * np.log10(max(1e-6, float(np.abs(seg).max()) if len(seg) else 1e-6)))
     order = np.argsort(times)
@@ -212,14 +219,31 @@ def detect(x: np.ndarray, sr: int = SR, rel: float = 1.4, min_gap: float = 0.045
     return res
 
 
-def _band_of(low, mid, high, i: int) -> str:
-    """Which part of the spectrum the hit lives in. A clear attack in the low band wins even when
-    a hat lands at the same time, because the kick or bass is what the ear follows there."""
-    sl = slice(max(0, i - 1), i + 2)
-    g = np.array([low[sl].max(), mid[sl].max() * 0.8, high[sl].max() * 0.7])
-    if g[0] >= 0.35 * g.max():
+def _band_of(low_e, mid_e, high_e, low, mid, high, c: int) -> str:
+    """Which part of the spectrum carries the new energy of this attack.
+
+    Compares linear band power just after the onset with the median power just before it,
+    gated by a 1.5x rise so a held bass note underneath a hi-hat does not steal the label,
+    while a snare's tiny low-end leakage does not masquerade as a kick.
+    """
+    n = len(low_e)
+    pre = slice(max(0, c - 6), max(1, min(n, c - 2)))
+    post = slice(min(n - 1, max(0, c + 1)), min(n, max(1, c + 5)))
+
+    def rise(e):
+        b = float(np.median(e[pre])) if pre.stop > pre.start else 0.0
+        a = float(e[post].max()) if post.stop > post.start else 0.0
+        return max(a - 1.5 * b, 0.0)
+
+    dl, dm, dh = rise(low_e), rise(mid_e), rise(high_e)
+    tot = dl + dm + dh
+    if tot <= 1e-12:
+        sl = slice(max(0, c), min(len(low), c + 4))
+        vals = [float(low[sl].max()), float(mid[sl].max()), float(high[sl].max())]
+        return ("low", "mid", "high")[int(np.argmax(vals))]
+    if dl / tot >= 0.25:
         return "low"
-    return "mid" if g[1] >= g[2] else "high"
+    return "mid" if dm / (dm + dh + 1e-20) >= 0.15 else "high"
 
 
 def _attack(L: np.ndarray, tc: float, ms: float, n: int) -> float | None:

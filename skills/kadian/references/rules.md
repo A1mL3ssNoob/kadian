@@ -49,18 +49,23 @@ At 120 BPM a beat is 15 frames at 30 fps. A screen with text needs at least half
 
 People notice sound *leading* the picture sooner than sound *lagging* it: ITU-R BT.1359 puts the detection thresholds at about 45 ms early and 125 ms late. `check` counts within 35 ms either way as on time and within 85 ms as close, and reports the median offset (`sound comes +7 ms after the picture` is typical and fine).
 
-Always check the rendered file. Encoders and muxers shift audio: AAC adds a few ms of priming, an NLE may place the music a frame late. `check --music music.wav` measures the offset between the music file and the sound inside the video.
+Always check the rendered file. Encoders and muxers shift audio: AAC adds a few ms of priming, a wrong start offset shifts the whole track. `check --music music.wav` measures the offset between the music file and the sound inside the video, and flags any shift >= 35 ms as an `av_offset` error so `--strict` fails instead of passing silently.
 
 ## Generated music
 
 AI music generators (and most produced music) keep the tempo exactly but do not follow requested lengths or section timings: an intro asked for 8 s may last 12. Work with that:
 
 1. Ask for the tempo you planned, and for the form in bars rather than seconds.
-2. Generate several takes. Run `kadian sections` on each: it shows the form bar by bar (level, bass, highs, hits) and lists drops.
-3. Pick the take whose form fits, then cut it to the video **by whole bars**: take bars from anywhere in the take and lay them on the video's bars. Joins only on bar lines. Fade the old segment out and the new one in over 10–20 ms *ending just before* the bar line, so the downbeat hit of the new bar is untouched.
-4. Prefer continuing the same take (a generator's extend / replace) over splicing different takes: different takes may be in a different key or sound, and the join will feel wrong even when it is on time.
-5. Measure the result with `kadian beats` (the grid should still fit within a few ms) and listen to every join.
+2. Generate several takes. Run `kadian brief` (or `kadian sections`) on each: it shows the form bar by bar, drops, and pre-drop breaks/cutouts.
+3. Pick the take whose form fits, then conform it **by whole bars** with `kadian conform`:
+   ```bash
+   kadian conform take.wav --duration 25 --out soundtrack.wav
+   # or explicit bar ranges:
+   kadian conform take.wav --bars "1-4,7-12" --out soundtrack.wav
+   ```
+   `kadian conform` joins strictly on bar lines with a 15 ms equal-power crossfade that finishes *just before* the new bar's downbeat (zero grid shift, untouched transient) and automatically re-runs beat detection on the output to prove `grid OK`.
+4. Prefer continuing the same take over splicing different takes: different takes may be in a different key or timbre.
 
-## The loop and the person
+## Autonomous self-audit loop
 
-Render, `check`, fix, `check` again until the list is empty. Then `kadian map` + `kadian serve` for a person: they can hear what you cannot (a join that clicks, a hit that is technically there but too quiet to feel). Read `marks.json`, fix, and repeat.
+Pre-check `plan.json` against the music in 0.5 s with `kadian plan music.wav --check plan.json --strict` before rendering. After rendering, run `kadian check out.mp4 --plan plan.json --music music.wav --strict --sheets diag`: fix every numeric error (A/V sync, frame drift, early peaks, hierarchy inversion, crowded cuts, monotonous filler pulsing) and visually inspect the PNG strips in `diag/` before delivering the video. If a human wants a quick ear-check, `kadian preview out.mp4 --out preview.mp4` adds a subtle click track in under a second; `kadian map` + `kadian serve` remains available when interactive frame-by-frame browser review is requested.

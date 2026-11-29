@@ -2,11 +2,11 @@
 
 # kadian
 
-**Put video edits on the beat.** kadian measures where every hit in a piece of music really is (to the millisecond), where the bar lines and sections are, and on which frame a rendered video actually changes. Then it tells you, moment by moment, what is off and which frame to move it to.
+**Put AI-made videos on the beat.** kadian gives AI agents ears, bar-accurate music cutting, source-clip inspection, frame-accurate montage assembly, and frame-by-frame self-auditing (with diagnostic contact sheets) — so an AI can produce and verify a finished beat-synced video autonomously.
 
 [中文说明](README.zh-CN.md)
 
-Cutting to music ("卡点" in Chinese) is one of the hardest things for an AI model doing video work: it cannot hear the track and it cannot see which frame changes, so it times cuts from a BPM number and hopes. kadian gives it ears and eyes in the form of numbers, plus a skill that says how to use them. People use the same tools: the beat map page lets you play the edit, step frame by frame, solo the drums and mark what looks wrong.
+Cutting to music ("卡点" in Chinese) is one of the hardest things for an AI making video: it cannot hear the track and cannot see which frame changes, so it guesses from a BPM number and drifts. kadian closes the entire autonomous loop: listen once (`brief`), conform music by whole bars (`conform`), scan source footage (`clip`), draft and pre-check plans before rendering (`plan`), assemble montages (`assemble`) or drive code renders (Remotion), and audit the render (`check --strict --sheets`) until every cut, hit, hierarchy level, and A/V offset lands cleanly. Quick click-track previews (`preview`) and an optional interactive beat map (`map` / `serve`) are included when a person wants to double-check by ear or frame.
 
 ```
 $ kadian check video.mp4 --plan plan.json --music music.wav
@@ -48,18 +48,24 @@ kadian map demo/video.mp4 --plan demo/plan.json --music demo/music.wav --out dem
 
 ## Commands
 
-| command | what it tells you |
+| command | what it tells you / does |
 |---|---|
-| `kadian beats MUSIC` | the real tempo (to 0.001 BPM), every beat and bar line, frame numbers at `--fps`; warns when the tempo moves or may be double/half |
-| `kadian hits MUSIC` | every attack: time, frame, bar.beat, grid position (bar/beat/8th/16th/off), band (low = kick/bass, mid, high = hats), strength, tier |
-| `kadian sections MUSIC` | the form bar by bar: level, bass, highs, density; sections (same letter = sounds alike); drops |
-| `kadian cuts VIDEO` | where the picture cuts or jumps, frame by frame; `--table` prints the change of every frame in a range |
+| `kadian brief MUSIC` | one-stop AI musical brief: tempo, warnings, bar-by-bar form, drops, breaks/cutouts, tier-1 anchors, plus optional cue skeleton (`--pace` / `--clips` / `--plan-out`) |
+| `kadian conform MUSIC --out OUT` | cut/splice music strictly by whole bars (`--bars` or `--duration`) with pre-downbeat crossfades and automatic post-splice beat-grid verification |
+| `kadian plan MUSIC` | draft a cue plan on real hits (`--pace` / `--clips` / `--out`), or pre-check (`--check PLAN --strict`) and auto-snap (`--snap OUT`) a plan in 0.5 s **before** rendering |
+| `kadian clip VIDEO` | scan a source video clip before cutting: usable active range, hidden internal hard cuts, cut-free segments, and top action/motion peaks |
+| `kadian assemble SHOTS --out OUT` | frame-accurate montage assembly from a shotlist JSON (video clips + images, action-peak alignment, CFR normalization, audio muxing) + exact matching `plan.json` |
+| `kadian check VIDEO --plan P --music M` | audit plan vs picture vs music: A/V sync offset, exact cut frames, early ease-in peaks, hierarchy inversion, crowded cuts, monotonous pulsing; `--sheets DIR` writes diagnostic PNG strips for multimodal AI inspection |
+| `kadian preview VIDEO --out OUT` | fast click-track MP4 (`-c:v copy` + subtle beat/bar/drop clicks) for a 10-second ear-check |
+| `kadian beats MUSIC` | the real tempo (to 0.001 BPM), every beat and bar line, frame numbers at `--fps` |
+| `kadian hits MUSIC` | every attack: time, frame, bar.beat, grid position, band (`low`/`mid`/`high`, plus exact instrument `role` with `--stems`), strength, tier |
+| `kadian sections MUSIC` | the form bar by bar: level, bass, highs, density; sections; drops; breaks/cutouts |
+| `kadian cuts VIDEO` | where the picture cuts or jumps (RGB + histogram-aware), frame by frame; `--table` prints every frame in a range |
 | `kadian frames VIDEO --frame N` | a contact sheet (PNG) of the frames around N, each labelled, N outlined |
-| `kadian check VIDEO --plan P --music M` | plan vs picture vs music: what is off, by how much, and where to move it |
-| `kadian map VIDEO ... --out DIR` | the beat map: a page with the video, the music lanes, the planned moments and the findings |
+| `kadian map VIDEO ... --out DIR` | optional interactive beat map page (video, music/stem lanes, planned moments, findings) |
 | `kadian serve DIR` | opens a beat map on this machine; marks made on the page are saved to `DIR/marks.json` |
 | `kadian stems MUSIC OUT` | drums / bass / other / vocals with Demucs (optional extra) |
-| `kadian demo DIR` | the example project above |
+| `kadian demo DIR` | the example project with five planted timing mistakes |
 
 Every command takes `--json PATH` (or `-` for stdout) with everything it measured, and `--lang en|zh` (default: `KADIAN_LANG`, then the system locale).
 

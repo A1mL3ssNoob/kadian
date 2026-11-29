@@ -10,6 +10,7 @@ from . import media, music as music_mod, onsets as onsets_mod, plan as plan_mod,
 from .i18n import tr
 
 OK_MS, LOOSE_MS = 35.0, 85.0  # within ~1 frame at 30 fps (2 at 60) is on; within ~2.5 frames is close
+AV_OFFSET_ERR_MS = 35.0  # audio inside the video shifted by this much or more is a real sync error
 STRONG_EVENT = 0.45  # picture change that reads as a beat by itself
 HEARD = 0.15  # weaker attacks (reverb tails, faint hats) do not count as a hit to cut on
 SEEN = 0.15  # anything weaker is hard to see
@@ -47,7 +48,7 @@ def estimate_offset(x: np.ndarray, y: np.ndarray, sr: int) -> float | None:
 
 
 def run(video, plan=None, music=None, music_offset: float = 0.0, fps: float | None = None, bpm: float | None = None,
-        meter: int = 4, bar_line: float | None = None, plan_fps: float | None = None) -> dict:
+        meter: int = 4, bar_line: float | None = None, plan_fps: float | None = None, stems=None) -> dict:
     info = media.probe(video)
     if info["video"] is None:
         raise media.MediaError(tr(f"{video} has no video stream.", f"{video} 里没有画面。"))
@@ -67,6 +68,8 @@ def run(video, plan=None, music=None, music_offset: float = 0.0, fps: float | No
         x = media.load_audio(video, sr)
         source = "video"
     mus = music_mod.analyze(x, sr, bpm=bpm, meter=meter, bar_line=bar_line, source=source)
+    if stems:
+        music_mod.attach_stems(mus, stems, offset=music_offset if music else 0.0)
     moments = plan_mod.load(plan, fps=plan_fps or pic.fps) if isinstance(plan, (str, bytes)) or hasattr(plan, "__fspath__") else plan_mod.normalize(plan or [], fps=plan_fps or pic.fps)
     report = {
         "video": {"path": str(video), "fps": pic.fps, "frames": pic.n, "duration": round(pic.duration, 4),
@@ -77,6 +80,7 @@ def run(video, plan=None, music=None, music_offset: float = 0.0, fps: float | No
     }
     report["unplanned"] = unplanned(pic, mus, moments)
     report["missed"] = missed(pic, mus)
+    report["quality"] = quality_issues(report, pic, mus)
     report["summary"] = summarize(report)
     return report, pic, mus
 
@@ -199,6 +203,86 @@ def missed(pic, mus) -> list:
     return out
 
 
+def quality_issues(r: dict, pic, mus) -> list[dict]:
+    """Catch edits that measure 'on the beat' yet fail visually:
+    - crowded cuts/hits too close together to read (< min(0.25s, 0.45 * beat))
+    - hierarchy inversion: big structural moments visually weaker than ordinary cuts
+    - monotonous filler pulsing: >= 8 consecutive beats of uniform non-cut bobbing with no scene cuts
+    """
+    out = []
+    beat = mus.grid.beat if mus.grid is not None else 0.5
+    min_dwell = min(0.25, 0.45 * beat)
+    visible = [m for m in r["moments"] if m["kind"] in ("cut", "hit")]
+    for a, b in zip(visible, visible[1:]):
+        dt = b["t"] - a["t"]
+        if 0 < dt < min_dwell:
+            out.append({
+                "t": b["t"], "frame": b["frame"], "what": "crowded",
+                "dt_ms": round(dt * 1000, 1), "min_ms": round(min_dwell * 1000, 1),
+                "prev_name": a["name"], "moment": b,
+            })
+
+    # Hierarchy inversion: a weight >= 2 moment with a weak visual change next to hard normal cuts
+    normals = [m["picture"]["strength"] for m in visible
+               if m["weight"] == 1 and m["picture"].get("verdict") not in ("none", "skip")]
+    if len(normals) >= 3:
+        med_norm = float(np.median(normals))
+        if med_norm >= 0.55:
+            for m in visible:
+                st = m["picture"].get("strength", 0.0)
+                if m["weight"] >= 2 and m["picture"].get("verdict") not in ("none", "skip") and st < 0.5 and st < 0.65 * med_norm:
+                    out.append({
+                        "t": m["t"], "frame": m["frame"], "what": "flat_hierarchy",
+                        "moment": m, "strength": round(st, 2), "median_normal": round(med_norm, 2),
+                    })
+
+    # Monotonous decorative pulsing across >= 8 consecutive beats with no real scene cuts
+    if mus.grid is not None and len(mus.grid.beats) >= 8:
+        beats = [float(b) for b in mus.grid.beats if 0.1 < b < pic.duration - 0.1]
+        if len(beats) >= 8:
+            tol_f = max(2, int(round(0.05 * pic.fps)))
+            # A real scene cut shifts the whole picture's color/luminance distribution (hist_diff >= 20);
+            # a bouncing card or pulsing background changes pixels locally while hist_diff stays low.
+            scene_cut_frames = [e["frame"] for e in pic.events if e["kind"] == "cut" and e.get("hist_diff", 100.0) >= 20.0]
+            beat_info = []
+            for bt in beats:
+                bf = pic.frame(bt)
+                has_scene_cut = any(abs(cf - bf) <= tol_f for cf in scene_cut_frames)
+                near = [e["strength"] for e in pic.events
+                        if abs(e["frame"] - bf) <= tol_f and e["strength"] >= 0.12 and e.get("hist_diff", 0.0) < 20.0]
+                beat_info.append((bt, bf, has_scene_cut, max(near) if near else None))
+            i = 0
+            while i < len(beat_info):
+                if beat_info[i][2] or beat_info[i][3] is None:
+                    i += 1
+                    continue
+                j = i
+                pulses = []
+                misses = 0
+                while j < len(beat_info) and not beat_info[j][2]:
+                    if beat_info[j][3] is not None:
+                        pulses.append(beat_info[j][3])
+                    else:
+                        misses += 1
+                        if misses > 2:
+                            break
+                    j += 1
+                span_beats = j - i
+                mean_p = float(np.mean(pulses)) if pulses else 0.0
+                std_p = float(np.std(pulses)) if pulses else 9.0
+                if span_beats >= 8 and len(pulses) >= 0.85 * span_beats and (std_p < 0.10 or (mean_p > 0 and std_p / mean_p < 0.18)):
+                    out.append({
+                        "t": round(beat_info[i][0], 4), "frame": int(beat_info[i][1]),
+                        "end_t": round(beat_info[j - 1][0], 4), "beats": span_beats,
+                        "mean_strength": round(mean_p, 2),
+                        "what": "monotonous",
+                    })
+                    i = j
+                else:
+                    i += 1
+    return out
+
+
 def summarize(r: dict) -> dict:
     ms = r["moments"]
     cuts = [m for m in ms if m["kind"] == "cut"]
@@ -207,6 +291,7 @@ def summarize(r: dict) -> dict:
     offs = [m["music"]["off_ms"] for m in timed if m["music"]["verdict"] in ("ok", "loose")]
     offs += [u["off_ms"] for u in r["unplanned"] if u["verdict"] in ("ok", "loose")]
     t1 = r["music"]
+    qual = r.get("quality", [])
     return {
         "moments": len(ms),
         "cuts_on_frame": sum(1 for m in cuts if m["picture"]["verdict"] == "ok"), "cuts": len(cuts),
@@ -219,6 +304,8 @@ def summarize(r: dict) -> dict:
         "unplanned_strong": len(r["unplanned"]),
         "unplanned_off": sum(1 for u in r["unplanned"] if u["verdict"] in ("off", "none")),
         "missed_tier1": len(r["missed"]),
+        "quality_issues": len(qual),
+        "av_sync_error": bool(r.get("audio_offset_ms") is not None and abs(r["audio_offset_ms"]) >= AV_OFFSET_ERR_MS),
         "median_sound_after_picture_ms": round(float(np.median(offs)), 1) if offs else None,
         "bpm": t1.get("bpm"),
         "problems": count_problems(r),
@@ -228,6 +315,9 @@ def summarize(r: dict) -> dict:
 def problems(r: dict) -> list[dict]:
     """Every finding worth fixing, in time order, each with a one-line reason."""
     out = []
+    av = r.get("audio_offset_ms")
+    if av is not None and abs(av) >= AV_OFFSET_ERR_MS:
+        out.append({"t": 0.0, "frame": 0, "what": "av_offset", "offset_ms": av})
     for m in r["moments"]:
         p, mv = m["picture"], m["music"]
         parts = []
@@ -244,8 +334,44 @@ def problems(r: dict) -> list[dict]:
             out.append({"t": u["t"], "frame": u["frame"], "what": "unplanned", "event": u})
     for x in r["missed"]:
         out.append({"t": x["t"], "frame": x["frame"], "what": "missed", "accent": x})
-    out.sort(key=lambda p: p["t"])
+    for q in r.get("quality", []):
+        out.append(q)
+    out.sort(key=lambda p: (0 if p["what"] == "av_offset" else 1, p["t"]))
     return out
+
+
+def fix_hint(p: dict, fps: float) -> dict:
+    """Machine-actionable patch suggestion for AI agents reading `check --json`."""
+    what = p["what"]
+    if what == "av_offset":
+        off = p["offset_ms"]
+        return {"action": "shift_audio", "offset_ms": off, "delta_frames": int(round(-off / 1000.0 * fps))}
+    if "moment" in p:
+        m = p["moment"]
+        if "suggest" in m:
+            sg = m["suggest"]
+            return {"action": "move_moment", "target_t": sg["t"], "target_frame": sg["frame"],
+                    "delta_frames": int(sg["frame"] - m["frame"])}
+        pv = m.get("picture", {})
+        if pv.get("verdict") in ("early", "late"):
+            d = int(pv["offset_frames"])
+            return {"action": "shift_visual", "target_frame": m["frame"], "peak_frame": pv["peak_frame"], "delta_frames": -d}
+    if what == "unplanned":
+        e = p["event"]
+        if e.get("hit"):
+            h = e["hit"]
+            return {"action": "move_or_soften", "target_frame": h["frame"], "target_t": h["t"], "delta_frames": int(h["frame"] - e["frame"])}
+        return {"action": "soften_or_remove"}
+    if what == "missed":
+        a = p["accent"]
+        return {"action": "add_moment", "target_t": a["t"], "target_frame": a["frame"]}
+    if what == "flat_hierarchy":
+        return {"action": "strengthen_visual", "target_frame": p["frame"]}
+    if what == "crowded":
+        return {"action": "widen_or_mark_tick", "target_frame": p["frame"]}
+    if what == "monotonous":
+        return {"action": "replace_filler_pulse", "start_t": p["t"], "end_t": p["end_t"]}
+    return {}
 
 
 def count_problems(r: dict) -> int:
@@ -309,6 +435,30 @@ def describe(p: dict, fps: float) -> str:
         h = e["hit"]
         return tr(f'unplanned {e["kind"]} at frame {e["frame"]} (strength {e["strength"]:.2f}) is {abs(e["off_ms"]):.0f} ms off the nearest strong hit (frame {h["frame"]}). A strong change off the beat reads as a mistake: move it to frame {h["frame"]} or soften it.',
                   f'计划外的{"切点" if e["kind"] == "cut" else "画面变化"}在第 {e["frame"]} 帧（强度 {e["strength"]:.2f}），离最近的重音（第 {h["frame"]} 帧）差 {abs(e["off_ms"]):.0f} 毫秒。不在拍上的大变化看起来像失误：挪到第 {h["frame"]} 帧，或减弱它。')
+    if p["what"] == "av_offset":
+        o = p["offset_ms"]
+        frames = abs(o) / 1000.0 * fps
+        return tr(
+            f'audio/video sync error: the music inside the video is {abs(o):.0f} ms (~{frames:.1f} frames) {"later" if o > 0 else "earlier"} than the music file. Fix the audio start/mux offset in the render (or pass --music-offset {o / 1000:.3f} if intentional).',
+            f'音画整体偏移：视频里的配乐比配乐文件{"晚" if o > 0 else "早"}了 {abs(o):.0f} 毫秒（约 {frames:.1f} 帧）。请在渲染/混流里修正音频起点（如果是有意偏移，传 --music-offset {o / 1000:.3f}）。',
+        )
+    if p["what"] == "crowded":
+        m = p["moment"]
+        return tr(
+            f'"{p["prev_name"]}" -> "{m["name"]}": only {p["dt_ms"]:.0f} ms apart (< {p["min_ms"]:.0f} ms). Too brief to read cleanly unless marked kind="tick".',
+            f'「{p["prev_name"]}」到「{m["name"]}」只隔 {p["dt_ms"]:.0f} 毫秒（小于 {p["min_ms"]:.0f} 毫秒）。太短容易闪花眼，若不是小点缀（kind="tick"）请拉宽间隔。',
+        )
+    if p["what"] == "flat_hierarchy":
+        m = p["moment"]
+        return tr(
+            f'"{m["name"]}" (weight {m["weight"]:g}) looks weaker on screen (strength {p["strength"]:.2f}) than ordinary cuts (median {p["median_normal"]:.2f}). Save the biggest visual jump for structural hits.',
+            f'「{m["name"]}」（权重 {m["weight"]:g}）的画面变化（强度 {p["strength"]:.2f}）反而弱于普通切镜（中位数 {p["median_normal"]:.2f}）。把最大的画面跳变留给结构重拍。',
+        )
+    if p["what"] == "monotonous":
+        return tr(
+            f'mechanical beat pulsing from {p["t"]:.2f}s to {p["end_t"]:.2f}s ({p["beats"]} beats with uniform small motion, strength ~{p["mean_strength"]:.2f}, no real cuts). Replace decorative bounces with real visual events.',
+            f'{p["t"]:.2f}–{p["end_t"]:.2f} 秒连续 {p["beats"]} 拍出现几乎同幅度的机械抖动（强度约 {p["mean_strength"]:.2f}，没有真正换景）。把装饰性晃动换成真实的画面事件或留白。',
+        )
     a = p["accent"]
     why = {"section": tr("a new section starts", "新段落开始"), "drop": tr("the drop", "高潮进来"), "start": tr("the music starts", "音乐开始"), "strongest": tr("one of the strongest hits", "全曲最重的几下之一")}.get(a["why"], a["why"])
     return tr(f'big hit ({why}, {pos_words(a["position"])}) with nothing happening on screen. This is where a cut or the biggest visual moment belongs.',

@@ -42,3 +42,43 @@ def test_bad_plans_are_rejected(tmp_path, bad):
     p.write_text(bad)
     with pytest.raises(plan.PlanError):
         plan.load(p)
+
+
+def test_suggest_plan_lands_on_real_hits_and_passes_check():
+    from kadian import music, synth
+
+    s = synth.demo_song(sr=22050)
+    m = music.analyze(s.render(), 22050)
+    skel = plan.suggest_plan(m, fps=30, pace="medium")
+    moments = plan.normalize(skel["moments"], fps=30)
+    assert len(moments) >= 5
+    # Drop at bar 8 must be included with weight >= 2
+    assert any(abs(x["t"] - s.t(8)) < 0.03 and x["weight"] >= 2 for x in moments)
+    rep = plan.check_plan(moments, m, fps=30)
+    assert rep["summary"]["music_off"] == 0
+    assert rep["summary"]["crowded"] == 0
+
+    skel_n = plan.suggest_plan(m, fps=30, clips=6)
+    assert len(skel_n["moments"]) == 6
+
+
+def test_check_plan_catches_errors_and_snap_repairs():
+    from kadian import music, synth
+
+    s = synth.demo_song(sr=22050)
+    m = music.analyze(s.render(), 22050)
+    draft = plan.normalize([
+        {"t": s.t(3) + 0.14, "name": "late verse", "kind": "cut"},
+        {"t": s.t(4), "name": "bar 4", "kind": "cut"},
+        {"t": s.t(4) + 0.10, "name": "too close", "kind": "cut"},
+        {"t": s.t(8), "name": "drop", "kind": "cut", "weight": 2},
+        {"t": 99.0, "name": "past end", "kind": "cut"},
+    ], fps=30)
+    rep = plan.check_plan(draft, m, fps=30)
+    whats = {p["what"] for p in rep["problems"]}
+    assert {"music", "crowded", "out_of_range"} <= whats
+
+    snapped, changes = plan.snap_plan(draft[:4], m, fps=30)
+    assert any(c["name"] == "late verse" for c in changes)
+    first = next(x for x in snapped["moments"] if x["name"] == "late verse")
+    assert abs(first["t"] - s.t(3)) < 0.02

@@ -6,7 +6,7 @@
     {
       "name": "kadian",
       "source": "./",
-      "description": "Put video edits on the beat (卡点): measure the music, check the render frame by frame, review on a beat map."
+      "description": "Autonomous beat-sync (卡点) toolkit for AI video creation: measure beats/drops/breaks, conform music by bars, scan clips, pre-check plans, assemble montages, and self-audit renders."
     }
   ]
 }

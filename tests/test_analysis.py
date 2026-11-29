@@ -127,3 +127,54 @@ def test_level_is_dbfs():
 
 def test_silence_and_noise_give_no_grid():
     assert tempo.analyze(np.zeros(SR * 3), SR, onsets.detect(np.zeros(SR * 3), SR)) is None
+
+
+def test_snares_are_mid_not_low():
+    # Isolated drums: kick -> low, snare -> mid
+    iso = synth.Song(120.0, 0.2, sr=SR)
+    iso.bar(1, kick_beats=(1, 3), snare_beats=(2, 4), hats=0, bass_on=False, pad_on=False)
+    r_iso = onsets.detect(iso.render(), SR)
+    for e in iso.events:
+        j = int(np.argmin(np.abs(r_iso.times - e["t"])))
+        assert r_iso.band[j] == ("low" if e["kind"] == "kick" else "mid")
+
+    # Full groove: snares with hats should never be misclassified as low (kick)
+    s, x = _song(118.4, 0.23, bars=6)
+    r = onsets.detect(x, SR)
+    by_time = {}
+    for e in s.events:
+        by_time.setdefault(round(e["t"], 4), set()).add(e["kind"])
+    snare_bands = [r.band[int(np.argmin(np.abs(r.times - t)))] for t, k in by_time.items() if "snare" in k and "kick" not in k]
+    assert snare_bands and all(b != "low" for b in snare_bands)
+    assert np.mean([b == "mid" for b in snare_bands]) >= 0.8
+
+
+def test_breaks_detected_before_drop():
+    s = synth.demo_song(sr=SR)
+    m = music.analyze(s.render(), SR)
+    assert any(b["from_bar"] == 7 and b["before_drop"] for b in m.breaks)
+
+
+def test_attach_stems_assigns_roles(tmp_path):
+    from kadian import media
+
+    s_drums = synth.Song(120.0, 0.2, sr=SR)
+    s_bass = synth.Song(120.0, 0.2, sr=SR)
+    for b in range(1, 5):
+        s_drums.bar(b, kick_beats=(1, 3), snare_beats=(2, 4), hats=8, bass_on=False, pad_on=False)
+        s_bass.bar(b, kick_beats=(), snare_beats=(), hats=0, bass_on=True, pad_on=False)
+    xd, xb = s_drums.render(), s_bass.render()
+    n = min(len(xd), len(xb))
+    mix = 0.6 * xd[:n] + 0.4 * xb[:n]
+    media.write_wav(tmp_path / "drums.wav", xd[:n], SR)
+    media.write_wav(tmp_path / "bass.wav", xb[:n], SR)
+    media.write_wav(tmp_path / "mix.wav", mix, SR)
+
+    m = music.analyze_file(tmp_path / "mix.wav", stems=tmp_path)
+    roles = {}
+    for e in s_drums.events:
+        if e["kind"] in ("kick", "snare"):
+            a = min(m.accents, key=lambda x: abs(x["t"] - e["t"]))
+            roles.setdefault(e["kind"], []).append(a.get("role"))
+    assert all(r == "kick" for r in roles["kick"])
+    assert all(r == "snare" for r in roles["snare"])

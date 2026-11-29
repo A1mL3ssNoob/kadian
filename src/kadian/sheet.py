@@ -2,6 +2,7 @@
 so a model that can read images sees exactly which frame changes."""
 from __future__ import annotations
 
+from pathlib import Path
 import struct
 import zlib
 
@@ -13,16 +14,21 @@ _GLYPHS = {
     "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010",
     "8": "111101111101111", "9": "111101111001111", "f": "011100110100100", "+": "000010111010000",
     "-": "000000111000000", ".": "000000000000010", " ": "000000000000000", "s": "011100010001110",
+    "B": "110101110101110", "P": "111101111100100", "T": "111010010010010",
 }
 
 
 def _text(img, x, y, s, scale=3, color=(255, 255, 255)):
+    h, w = img.shape[:2]
     for ch in s:
         g = _GLYPHS.get(ch, _GLYPHS[" "])
         for k, bit in enumerate(g):
             if bit == "1":
                 r, c = divmod(k, 3)
-                img[y + r * scale : y + (r + 1) * scale, x + c * scale : x + (c + 1) * scale] = color
+                y0, y1 = y + r * scale, y + (r + 1) * scale
+                x0, x1 = x + c * scale, x + (c + 1) * scale
+                if y0 >= 0 and x0 >= 0 and y1 <= h and x1 <= w:
+                    img[y0:y1, x0:x1] = color
         x += 4 * scale
 
 
@@ -38,7 +44,8 @@ def write_png(path, img: np.ndarray) -> None:
         f.write(png)
 
 
-def make_sheet(images: list, labels: list[str], marked: int | None = None, cols: int = 6) -> np.ndarray:
+def make_sheet(images: list, labels: list[str], marked: int | None = None, cols: int = 6,
+               secondary: int | None = None) -> np.ndarray:
     th, tw = images[0].shape[:2]
     pad, lab = 6, 24
     rows = (len(images) + cols - 1) // cols
@@ -47,9 +54,74 @@ def make_sheet(images: list, labels: list[str], marked: int | None = None, cols:
     for n, (im, label) in enumerate(zip(images, labels)):
         r, c = divmod(n, cols)
         y, x = pad + r * (th + lab + pad), pad + c * (tw + pad)
+        border = None
+        text_col = (230, 230, 230)
         if n == marked:
-            sheet[y - 3 : y + th + lab + 3, x - 3 : x + tw + 3] = (255, 196, 64)
+            border = (255, 196, 64)   # gold = target / beat frame
+            text_col = border
+        elif n == secondary:
+            border = (239, 83, 80)    # red = actual visual peak frame when off
+            text_col = border
+        if border is not None:
+            sheet[y - 3 : y + th + lab + 3, x - 3 : x + tw + 3] = border
             sheet[y : y + th + lab, x : x + tw] = 18
         sheet[y : y + th, x : x + tw] = im
-        _text(sheet, x + 4, y + th + 5, label, 3, (255, 196, 64) if n == marked else (230, 230, 230))
+        _text(sheet, x + 4, y + th + 5, label, 3, text_col)
     return sheet
+
+
+def make_diagnostic_sheets(video, report: dict, probs: list[dict], out_dir,
+                           half_frames: int = 3, width: int = 220, max_sheets: int = 12) -> list[dict]:
+    """Render compact contact strips for flagged problems so a multimodal AI can visually
+    inspect bad cuts, early peaks, or flicker before handing the video to a user."""
+    from . import media
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fps = report["video"]["fps"]
+    total = report["video"]["frames"]
+    written = []
+    seen_frames = set()
+    for idx, p in enumerate(probs):
+        if len(written) >= max_sheets:
+            break
+        if p["what"] in ("av_offset", "monotonous"):
+            continue
+        centre = int(p["frame"])
+        if centre in seen_frames or centre < 0 or centre >= total:
+            continue
+        seen_frames.add(centre)
+        peak = None
+        if "moment" in p and isinstance(p["moment"].get("picture"), dict):
+            pk = p["moment"]["picture"].get("peak_frame")
+            if pk is not None and pk != centre:
+                peak = int(pk)
+        lo = max(0, min(centre, peak if peak is not None else centre) - half_frames)
+        hi = min(total - 1, max(centre, peak if peak is not None else centre) + half_frames)
+        # Keep strip compact (<= 12 frames)
+        if hi - lo + 1 > 12:
+            lo = max(0, centre - 5)
+            hi = min(total - 1, centre + 6)
+        frames = list(range(lo, hi + 1))
+        imgs = media.grab_frames(video, frames, fps, width=width)
+        labels = []
+        for f in frames:
+            tag = f"f{f}"
+            if f == centre:
+                tag += " B"
+            elif peak is not None and f == peak:
+                tag += " P"
+            labels.append(tag)
+        marked = frames.index(centre) if centre in frames else None
+        secondary = frames.index(peak) if (peak is not None and peak in frames and peak != centre) else None
+        img = make_sheet(imgs, labels, marked=marked, secondary=secondary, cols=min(6, len(frames)))
+        fname = out / f"p{idx + 1:02d}_f{centre}_{p['what'].replace('+', '_')}.png"
+        write_png(fname, img)
+        written.append({
+            "path": str(fname),
+            "frame": centre,
+            "peak_frame": peak,
+            "what": p["what"],
+            "t": p["t"],
+        })
+    return written
