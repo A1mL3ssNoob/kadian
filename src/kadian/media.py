@@ -44,13 +44,34 @@ def _run(cmd: list[str]) -> bytes:
     return p.stdout
 
 
-def stderr_file():
-    """A file for a child process's stderr.
+class _StderrLog:
+    """A normal file for a child's stderr.
 
-    Piping stderr deadlocks on Windows: the pipe holds only a few KB, the child
-    blocks once it fills, and the parent is blocked writing stdin or reading stdout.
+    A pipe deadlocks on Windows once a few KB are written. TemporaryFile is not
+    a fix there either: it uses O_TEMPORARY, and ffmpeg stalls on that handle.
     """
-    return tempfile.TemporaryFile()
+
+    def __init__(self):
+        self._f = tempfile.NamedTemporaryFile(prefix="kadian-err-", delete=False, buffering=0)
+        self.name = self._f.name
+
+    def fileno(self):
+        return self._f.fileno()
+
+    def seek(self, offset, whence=0):
+        return self._f.seek(offset, whence)
+
+    def read(self):
+        return self._f.read()
+
+    def close(self):
+        name = self.name
+        self._f.close()
+        Path(name).unlink(missing_ok=True)
+
+
+def stderr_file():
+    return _StderrLog()
 
 
 def stderr_text(handle) -> str:
