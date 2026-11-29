@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import tempfile
 import wave
 from fractions import Fraction
 from pathlib import Path
@@ -38,6 +39,20 @@ def _run(cmd: list[str]) -> bytes:
         msg = p.stderr.decode("utf-8", "replace").strip().splitlines()
         raise MediaError(" ".join(msg[-3:]) or f"{cmd[0]} failed")
     return p.stdout
+
+
+def stderr_file():
+    """A file for a child process's stderr.
+
+    Piping stderr deadlocks on Windows: the pipe holds only a few KB, the child
+    blocks once it fills, and the parent is blocked writing stdin or reading stdout.
+    """
+    return tempfile.TemporaryFile()
+
+
+def stderr_text(handle) -> str:
+    handle.seek(0)
+    return handle.read().decode("utf-8", "replace").strip()
 
 
 def _check_file(path) -> str:
@@ -147,36 +162,40 @@ def video_features(path, width: int = 128, fps: float | None = None, blocks: tup
     h = max(rows * 2, int(round(w * aspect / rows)) * rows)
     cmd = [_tool("ffmpeg"), "-v", "error", "-i", path, "-map", "0:v:0",
            "-vf", f"fps=fps={rate_text}:start_time=0,scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    size = w * h
-    diff, local, luma = [], [], []
-    prev = None
-    assert p.stdout is not None
-    while True:
-        buf = p.stdout.read(size * 64)
-        if not buf:
-            break
-        while len(buf) % size:
-            more = p.stdout.read(size - len(buf) % size)
-            if not more:
-                buf = buf[: len(buf) // size * size]
+    err_file = stderr_file()
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err_file)
+        size = w * h
+        diff, local, luma = [], [], []
+        prev = None
+        assert p.stdout is not None
+        while True:
+            buf = p.stdout.read(size * 64)
+            if not buf:
                 break
-            buf += more
-        frames = np.frombuffer(buf, np.uint8).reshape(-1, h, w).astype(np.float32)
-        for f in frames:
-            luma.append(float(f.mean()))
-            if prev is None:
-                diff.append(0.0)
-                local.append(0.0)
-            else:
-                d = np.abs(f - prev)
-                diff.append(float(d.mean()))
-                local.append(float(d.reshape(rows, h // rows, cols, w // cols).mean(axis=(1, 3)).max()))
-            prev = f
-    err = p.stderr.read().decode("utf-8", "replace") if p.stderr else ""
-    p.wait()
+            while len(buf) % size:
+                more = p.stdout.read(size - len(buf) % size)
+                if not more:
+                    buf = buf[: len(buf) // size * size]
+                    break
+                buf += more
+            frames = np.frombuffer(buf, np.uint8).reshape(-1, h, w).astype(np.float32)
+            for f in frames:
+                luma.append(float(f.mean()))
+                if prev is None:
+                    diff.append(0.0)
+                    local.append(0.0)
+                else:
+                    d = np.abs(f - prev)
+                    diff.append(float(d.mean()))
+                    local.append(float(d.reshape(rows, h // rows, cols, w // cols).mean(axis=(1, 3)).max()))
+                prev = f
+        p.wait()
+        err = stderr_text(err_file)
+    finally:
+        err_file.close()
     if p.returncode != 0 and not diff:
-        raise MediaError(err.strip() or "ffmpeg failed")
+        raise MediaError(err or "ffmpeg failed")
     return {"fps": float(rate), "n": len(diff), "duration": len(diff) / float(rate), "width": v["width"], "height": v["height"],
             "variable_rate": v["variable"], "diff": np.array(diff), "local": np.array(local), "luma": np.array(luma)}
 

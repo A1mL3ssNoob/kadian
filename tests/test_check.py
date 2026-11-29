@@ -116,9 +116,12 @@ def test_map_and_server(demo, tmp_path):
         with pytest.raises(urllib.error.HTTPError):
             urllib.request.urlopen(bad)
     finally:
-        httpd.shutdown()
-        th.join(timeout=5)
+        stopper = threading.Thread(target=httpd.shutdown, daemon=True)
+        stopper.start()
+        stopper.join(timeout=5)
         httpd.server_close()
+        th.join(timeout=5)
+        assert not stopper.is_alive(), "server did not shut down"
 
 
 def test_serve_binds_without_reverse_dns(tmp_path, monkeypatch):

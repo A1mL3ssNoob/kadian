@@ -30,7 +30,7 @@ Repository = "https://github.com/A1mL3ssNoob/kadian"
 
 [project.optional-dependencies]
 stems = ["demucs>=4.0"]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "pytest-timeout>=2"]
 
 [project.scripts]
 kadian = "kadian.cli:main"

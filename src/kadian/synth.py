@@ -191,17 +191,24 @@ def render_video(path, fps, duration, scene_at, overlays=(), audio=None, size=(6
     if audio is not None:
         cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-g", str(int(fps)), str(path)]
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert p.stdin is not None
-    for f in range(n):
-        img = _scene(scene_at(f), f, w, h)
-        for draw in overlays:
-            draw(img, f)
-        p.stdin.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
-    p.stdin.close()
-    err = p.stderr.read().decode("utf-8", "replace") if p.stderr else ""
-    if p.wait() != 0:
-        raise media.MediaError(err.strip() or "ffmpeg failed")
+    err_file = media.stderr_file()
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err_file)
+        assert p.stdin is not None
+        try:
+            for f in range(n):
+                img = _scene(scene_at(f), f, w, h)
+                for draw in overlays:
+                    draw(img, f)
+                p.stdin.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
+        finally:
+            p.stdin.close()
+        rc = p.wait()
+        err = media.stderr_text(err_file)
+    finally:
+        err_file.close()
+    if rc != 0:
+        raise media.MediaError(err or "ffmpeg failed")
 
 
 def make_demo(out_dir, fps=30):
