@@ -1,0 +1,12 @@
+{
+  "name": "kadian",
+  "description": "kadian: beat-sync tools and skill for video editing",
+  "owner": { "name": "kadian contributors" },
+  "plugins": [
+    {
+      "name": "kadian",
+      "source": "./",
+      "description": "Put video edits on the beat (卡点): measure the music, check the render frame by frame, review on a beat map."
+    }
+  ]
+}

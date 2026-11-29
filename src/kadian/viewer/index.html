@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kadian beat map</title>
+<link rel="icon" href="data:,">
+<!-- kadian beat map. Opened by `kadian serve <folder>`; reads map.json, video.mp4 and the audio
+     files next to it, and saves marks to marks.json through the same server. -->
+<style>
+:root{
+  color-scheme: dark;
+  --bg:#0A0D13; --panel:#111620; --panel2:#161C28; --line:#222A39; --line2:#2C3547;
+  --fg:#E7EBF3; --muted:#8C95A8; --dim:#5B6477; --accent:#4C8DFF;
+  --low:#FF7A59; --mid:#FFC24B; --high:#7E889B; --bass:#9180FF; --other:#3CCBFF; --vocals:#5EE0A8; --plan:#FF74B8;
+  --t1:#FFD166; --ok:#3DDC97; --loose:#FFB547; --off:#FF5D6C; --mark:#C7F464;
+  --ui:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --mono:ui-monospace,"SFMono-Regular","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--ui);font-size:14px;line-height:1.55;overflow-wrap:anywhere;padding:20px 16px 48px}
+.wrap{max-width:1400px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+h1{font-size:24px;font-weight:800;margin:0;text-wrap:balance}
+h1 small{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:4px;max-width:75ch}
+.hright{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.chip b{color:var(--fg);font-family:var(--mono);font-weight:600;margin-right:4px}
+.chip.bad b{color:var(--off)} .chip.good b{color:var(--ok)} .chip.warn b{color:var(--loose)}
+.top{display:grid;grid-template-columns:auto minmax(300px,1fr);gap:16px;align-items:start}
+@media (max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+.player{background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.vbox{position:relative;aspect-ratio:var(--ar,16/9);height:auto;width:min(100%,calc(min(64vh,680px) * var(--arn,1.778)));max-width:100%;margin:0 auto;background:#000}
+.vbox video{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
+.vbox .hint{position:absolute;inset:auto 0 0 0;padding:8px 12px;font-size:12px;color:#cfd6e4;background:linear-gradient(transparent,rgba(0,0,0,.7));pointer-events:none}
+.loading[hidden]{display:none}
+.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:rgba(5,7,11,.82);font-size:13px;color:var(--muted)}
+.lbar{width:180px;height:4px;background:var(--line);border-radius:4px;overflow:hidden}.lbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.transport{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;background:var(--panel);border-top:1px solid var(--line)}
+button,select,input{font:inherit;color:inherit}
+.btn{background:var(--panel2);border:1px solid var(--line2);border-radius:7px;padding:6px 11px;cursor:pointer;font-size:13px;line-height:1.2;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:#3a4660}.btn:focus-visible,.seg button:focus-visible,select:focus-visible,input:focus-visible,.tg:focus-visible,.jump:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;min-width:84px;justify-content:center}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden}
+.seg button{background:var(--panel2);border:0;border-right:1px solid var(--line2);padding:6px 10px;cursor:pointer;font-size:12.5px;color:var(--muted)}
+.seg button:last-child{border-right:0}.seg button[aria-pressed="true"]{background:#24304a;color:var(--fg)}
+.tc{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums;margin-left:auto;white-space:nowrap}
+.tc span{color:var(--muted)}
+.info{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:baseline;margin:0}
+.kv dt{color:var(--muted);font-size:12px;white-space:nowrap}.kv dd{margin:0;min-width:0}
+.big{font-family:var(--mono);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.lbl{font-size:12px;color:var(--muted);letter-spacing:.04em;margin-bottom:6px}
+.mixer{display:grid;grid-template-columns:1fr auto auto;gap:6px 8px;align-items:center}
+.mixer .nm{display:flex;align-items:center;gap:8px;font-size:13px}.dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
+.tg{background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer;color:var(--muted)}
+.tg[aria-pressed="true"].solo{background:#3a3214;border-color:var(--mid);color:var(--mid)}
+.tg[aria-pressed="true"].mute{background:#3a1820;border-color:var(--off);color:var(--off)}
+.markform{display:flex;flex-direction:column;gap:8px}.markform .row{display:flex;gap:8px;flex-wrap:wrap}
+select,input[type=text]{background:var(--bg);border:1px solid var(--line2);border-radius:7px;padding:6px 9px;font-size:13px;min-width:0}
+input[type=text]{flex:1 1 160px}
+.note{font-size:12px;color:var(--muted)}
+.tl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 0 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.tlbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:0 12px}.tlbar .lbl{margin:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-left:auto}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.canvwrap{position:relative;padding:0 12px;min-width:0}
+canvas{display:block;width:100%;touch-action:none}
+#ov{height:54px;cursor:pointer;border-radius:6px}#zv{cursor:crosshair}
+.tip{position:absolute;pointer-events:none;background:#05070B;border:1px solid var(--line2);border-radius:7px;padding:6px 9px;font-size:12px;max-width:300px;z-index:5;display:none;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.tip b{font-family:var(--mono);font-weight:600}
+.find{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}
+@media (max-width:900px){.find{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h2{font-size:16px;margin:0;font-weight:700}
+.card p{margin:0;color:#c9d0dc;max-width:70ch}
+.probs{display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto}
+.prob{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:baseline;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;padding:7px 10px;font-size:13px}
+.prob .jump{grid-row:span 1}
+.jump{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid var(--line2);border-radius:6px;padding:3px 8px;cursor:pointer;color:var(--fg);white-space:nowrap}
+.jump:hover{border-color:var(--t1)}
+.how ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:#c9d0dc}
+.marks{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.mk{display:flex;align-items:center;gap:8px;font-size:12.5px;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;padding:5px 8px}
+.mk .t{font-family:var(--mono);color:var(--mark);cursor:pointer;background:none;border:0;padding:0}.mk .k{color:var(--muted);white-space:nowrap}.mk .x{margin-left:auto;background:none;border:0;color:var(--dim);cursor:pointer;font-size:14px}
+.mk .tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{font-size:12.5px;color:var(--muted);border:1px dashed var(--line2);border-radius:7px;padding:8px 10px}
+kbd{font-family:var(--mono);font-size:11px;background:var(--panel2);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--fg)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span data-i="title"></span><small id="sub"></small></h1>
+    <div class="hright">
+      <div class="seg" role="group" aria-label="Language"><button data-lang="en">English</button><button data-lang="zh">中文</button></div>
+      <div class="chips" id="chips"></div>
+    </div>
+  </header>
+
+  <section class="top">
+    <div class="player">
+      <div class="vbox" id="vbox">
+        <video id="v" src="video.mp4" muted playsinline preload="auto"></video>
+        <div class="hint" data-i="hint"></div>
+        <div class="loading" id="loading"><div id="loadtxt" data-i="loading"></div><div class="lbar"><i id="loadbar"></i></div></div>
+      </div>
+      <div class="transport">
+        <button class="btn primary" id="play" disabled></button>
+        <button class="btn" id="back" data-i="prevFrame"></button>
+        <button class="btn" id="fwd" data-i="nextFrame"></button>
+        <button class="btn" id="prevAcc" data-i="prevBig"></button>
+        <button class="btn" id="nextAcc" data-i="nextBig"></button>
+        <div class="seg" role="group" aria-label="speed">
+          <button data-rate="1" aria-pressed="true">1×</button><button data-rate="0.5" aria-pressed="false">0.5×</button><button data-rate="0.25" aria-pressed="false">0.25×</button>
+        </div>
+        <div class="tc" id="tc"></div>
+      </div>
+    </div>
+
+    <aside class="info">
+      <dl class="kv">
+        <dt data-i="barBeat"></dt><dd class="big" id="barbeat">—</dd>
+        <dt data-i="section"></dt><dd id="secname">—</dd>
+        <dt data-i="planNow"></dt><dd id="planNow">—</dd>
+        <dt data-i="nextBigHit"></dt><dd id="nextt1">—</dd>
+      </dl>
+      <div>
+        <div class="lbl" data-i="sound"></div>
+        <div class="mixer" id="mixer"></div>
+        <div class="note" data-i="soundNote"></div>
+      </div>
+      <div>
+        <div class="lbl" data-i="markTitle"></div>
+        <div class="markform">
+          <div class="row">
+            <select id="mkind" aria-label="kind"></select>
+            <input type="text" id="mnote" maxlength="160">
+          </div>
+          <div class="row"><button class="btn" id="madd" disabled></button><button class="btn" id="mexport" data-i="export"></button></div>
+          <div class="note" id="mstate"></div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <section class="tl">
+    <div class="tlbar">
+      <div class="lbl" data-i="timeline"></div>
+      <div class="seg" role="group" aria-label="zoom">
+        <button data-zoom="4" aria-pressed="false">4 s</button><button data-zoom="8" aria-pressed="true">8 s</button><button data-zoom="16" aria-pressed="false">16 s</button><button data-zoom="99999" aria-pressed="false" data-i="all"></button>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="canvwrap"><canvas id="ov"></canvas></div>
+    <div class="canvwrap" id="zwrap"><canvas id="zv"></canvas><div class="tip" id="tip"></div></div>
+  </section>
+
+  <section class="find">
+    <article class="card"><h2 data-i="toFix"></h2><div class="probs" id="probs"></div></article>
+    <article class="card how"><h2 data-i="howTitle"></h2><ol id="how"></ol><p class="note" data-i="howNote"></p></article>
+  </section>
+
+  <section class="card">
+    <h2 data-i="marksTitle"></h2>
+    <div class="marks" id="marks"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const S = {
+  en: {
+    title: 'kadian beat map', sub: 'The music\'s hits, the picture\'s frame-by-frame change and the planned moments, on one clock. Play, step frame by frame, solo a stem, and mark what looks wrong.',
+    hint: 'Space play/pause · ← → one frame · Shift + ← → one beat · M mark', loading: 'Loading audio…', loadFail: 'Audio failed to load; reload the page.',
+    play: '▶ Play', pause: '❚❚ Pause', prevFrame: '‹ frame', nextFrame: 'frame ›', prevBig: '⇤ big hit', nextBig: 'big hit ⇥', all: 'all',
+    barBeat: 'bar · beat', section: 'music section', planNow: 'planned here', nextBigHit: 'next big hit', sound: 'sound (solo / mute)',
+    soundNote: 'By default you hear the video\'s own sound. Solo a stem to hear just the drums.', markTitle: 'mark what looks wrong',
+    export: 'export marks', timeline: 'timeline', toFix: 'to fix', marksTitle: 'marks', solo: 'solo', mute: 'mute',
+    markAt: t => `mark at ${t}`, notePh: 'a few words (optional)', frame: 'frame',
+    kinds: ['picture late', 'picture early', 'should hit, does not', 'moves when it should not', 'no beat in the music here', 'other'],
+    saved: n => `saved to marks.json (${n}).`, notSaved: 'not saved to the file, only in this browser; use "export marks".', willSave: 'marks are saved to marks.json in this folder, where an agent can read them.',
+    noMarks: 'No marks yet. Where something looks off, press <kbd>M</kbd> or "mark".', noProbs: 'Nothing to fix.',
+    barBeatFmt: (b, k) => `bar ${b} · beat ${k}`, inS: s => `in ${s} s`,
+    lanes: { sec: 'section', grid: 'bars', acc: 'hits', low: 'low', mid: 'mid', high: 'high', drums: 'drums', bass: 'bass', other: 'other', vocals: 'vocals', plan: 'plan', pic: 'picture', marks: 'marks' },
+    stems: { film: 'video sound', music: 'music file', stem_drums: 'drums', stem_bass: 'bass', stem_other: 'other', stem_vocals: 'vocals' },
+    legend: ['big hit (tier 1)', 'on (≤ 35 ms)', 'close (≤ 85 ms)', 'off', 'your mark'],
+    chips: s => [
+      [s.cuts ? `${s.cuts_on_frame}/${s.cuts}` : null, 'cuts on their frame', s.cuts_on_frame === s.cuts],
+      [s.hits ? `${s.hits_on_time}/${s.hits}` : null, 'hits peak on the beat', s.hits_on_time === s.hits],
+      [s.timed ? `${s.music_ok}/${s.timed}` : null, 'planned moments on a hit', s.music_ok === s.timed],
+      [String(s.unplanned_off), 'strong changes off the music', !s.unplanned_off],
+      [String(s.missed_tier1), 'big hits with nothing on screen', !s.missed_tier1],
+    ],
+    how: ['Click a time to jump just before it, then press Space.', 'Pause and step with ← →; Shift + ← → jumps a beat. Yellow diamonds are big hits, dots in "picture" are frames where the picture jumps (green = on a hit, red = off), pink lines are planned moments.', 'Where something looks wrong, press <kbd>M</kbd> and pick what kind. Marks are saved to marks.json.'],
+    howTitle: 'how to use', howNote: 'Playback in a browser can drift by a frame; to judge exactly, pause and step.',
+    tip: {
+      ev: e => `<b>${e.t.toFixed(3)}s</b> (frame ${e.f}) ${e.kind === 'cut' ? 'cut' : 'change'}, strength ${e.s.toFixed(2)}<br>${e.off_ms == null ? 'no hit in the music near it' : `nearest strong hit ${Math.abs(e.off_ms).toFixed(0)} ms ${e.off_ms > 0 ? 'later' : 'earlier'}`}`,
+      plan: m => `<b>${m.t.toFixed(3)}s</b> ${esc(m.kind)}: ${esc(m.name)}<br>picture: ${m.picture.verdict}${m.picture.offset_frames ? ` (${m.picture.offset_frames > 0 ? '+' : ''}${m.picture.offset_frames} frames)` : ''}<br>music: ${m.music.verdict}${m.music.off_ms != null ? ` (${m.music.off_ms > 0 ? '+' : ''}${Math.round(m.music.off_ms)} ms)` : ''}`,
+      acc: a => `<b>${a.t.toFixed(3)}s</b> tier ${a.tier} · ${a.band} · strength ${a.strength.toFixed(2)}${a.why ? ' · ' + a.why : ''}`,
+      stem: (n, e) => `<b>${e.t.toFixed(3)}s</b> ${n}${e.c ? ' · ' + e.c : ''}${e.note ? ' · ' + e.note : ''}`,
+      sec: s => `<b>${s.a.toFixed(2)}–${s.b.toFixed(2)}s</b> ${s.label} · ${s.energy} · bars ${s.from_bar}–${s.from_bar + s.bars - 1}`,
+      mark: m => `<b>${m.t.toFixed(3)}s</b> ${esc(m.kind)}${m.note ? ': ' + esc(m.note) : ''}`,
+    },
+    energy: { peak: 'peak', high: 'high', mid: 'mid', low: 'low', silent: 'silent' },
+  },
+  zh: {
+    title: '卡点地图', sub: '配乐的每个重音、成片每一帧的画面变化、计划要卡的点，放在同一条时间线上。能播放、逐帧看、单独听某一轨，觉得不对就打标记。',
+    hint: '空格 播放/暂停 · ← → 逐帧 · Shift + ← → 跳一拍 · M 标记', loading: '正在载入音频…', loadFail: '音频载入失败，请刷新页面。',
+    play: '▶ 播放', pause: '❚❚ 暂停', prevFrame: '‹ 帧', nextFrame: '帧 ›', prevBig: '⇤ 重拍', nextBig: '重拍 ⇥', all: '全片',
+    barBeat: '小节 · 拍', section: '音乐段落', planNow: '这里计划的', nextBigHit: '下一个重拍', sound: '声音（独奏 / 静音）',
+    soundNote: '默认放视频自带的声音；想单独听鼓，点鼓的「独奏」。', markTitle: '标记不对的地方',
+    export: '导出标记', timeline: '时间线', toFix: '要改的地方', marksTitle: '标记', solo: '独奏', mute: '静音',
+    markAt: t => `在 ${t} 标记`, notePh: '补充一句（可选）', frame: '帧',
+    kinds: ['画面晚了', '画面早了', '该卡没卡', '不该动却动了', '音乐这里没有点', '其他'],
+    saved: n => `已存进 marks.json（${n} 条）。`, notSaved: '没存进文件，只存在这个浏览器里；可以点「导出标记」。', willSave: '标记会存进这个目录的 marks.json，agent 可以直接读。',
+    noMarks: '还没有标记。播放到觉得不对的地方，按 <kbd>M</kbd> 或点「标记」。', noProbs: '没有要改的地方。',
+    barBeatFmt: (b, k) => `第 ${b} 小节 · 第 ${k} 拍`, inS: s => `还有 ${s} 秒`,
+    lanes: { sec: '段落', grid: '小节', acc: '重音', low: '低频', mid: '中频', high: '高频', drums: '鼓', bass: '贝斯', other: '其他', vocals: '人声', plan: '计划', pic: '画面', marks: '标记' },
+    stems: { film: '视频声音', music: '配乐文件', stem_drums: '鼓', stem_bass: '贝斯', stem_other: '其他乐器', stem_vocals: '人声' },
+    legend: ['结构重拍（第 1 层）', '卡准（≤ 35 毫秒）', '差一点（≤ 85 毫秒）', '没卡上', '你的标记'],
+    chips: s => [
+      [s.cuts ? `${s.cuts_on_frame}/${s.cuts}` : null, '个切点在计划的那一帧', s.cuts_on_frame === s.cuts],
+      [s.hits ? `${s.hits_on_time}/${s.hits}` : null, '个动作的最大变化在拍上', s.hits_on_time === s.hits],
+      [s.timed ? `${s.music_ok}/${s.timed}` : null, '个计划卡点有重音', s.music_ok === s.timed],
+      [String(s.unplanned_off), '个大变化不在音乐的点上', !s.unplanned_off],
+      [String(s.missed_tier1), '个结构重拍画面没回应', !s.missed_tier1],
+    ],
+    how: ['点任意一个时间，跳到它前面一点，按空格播放。', '暂停后用 ← → 一帧一帧看，Shift + ← → 跳一拍。黄色菱形是结构重拍，「画面」一行的圆点是画面跳变的帧（绿 = 卡在重音上，红 = 没卡上），粉色竖线是计划卡点。', '觉得不对，按 <kbd>M</kbd> 标记并选问题类型。标记存进 marks.json。'],
+    howTitle: '怎么用', howNote: '浏览器里边播边看会有 ±1 帧误差；要精确判断，请暂停后逐帧看。',
+    tip: {
+      ev: e => `<b>${e.t.toFixed(3)}s</b>（第 ${e.f} 帧）${e.kind === 'cut' ? '硬切' : '画面变化'}，强度 ${e.s.toFixed(2)}<br>${e.off_ms == null ? '附近音乐里没有重音' : `最近的重音${e.off_ms > 0 ? '晚' : '早'} ${Math.abs(e.off_ms).toFixed(0)} 毫秒`}`,
+      plan: m => `<b>${m.t.toFixed(3)}s</b> ${esc(m.kind)}：${esc(m.name)}<br>画面：${({ ok: '准', early: '早了', late: '晚了', none: '看不出变化', skip: '不查' })[m.picture.verdict] || m.picture.verdict}${m.picture.offset_frames ? `（${m.picture.offset_frames > 0 ? '+' : ''}${m.picture.offset_frames} 帧）` : ''}<br>音乐：${({ ok: '有重音', loose: '差一点', off: '没卡上', none: '附近没有重音' })[m.music.verdict] || m.music.verdict}${m.music.off_ms != null ? `（${m.music.off_ms > 0 ? '+' : ''}${Math.round(m.music.off_ms)} 毫秒）` : ''}`,
+      acc: a => `<b>${a.t.toFixed(3)}s</b> 第 ${a.tier} 层 · ${({ low: '低频', mid: '中频', high: '高频' })[a.band] || a.band} · 强度 ${a.strength.toFixed(2)}${a.why ? ' · ' + ({ section: '新段落', drop: '高潮', start: '开始', strongest: '最重的几下' })[a.why] : ''}`,
+      stem: (n, e) => `<b>${e.t.toFixed(3)}s</b> ${n}${e.c ? ' · ' + ({ kick: '底鼓', snare: '军鼓', hat: '镲' })[e.c] : ''}${e.note ? ' · ' + e.note : ''}`,
+      sec: s => `<b>${s.a.toFixed(2)}–${s.b.toFixed(2)}s</b> ${s.label} · ${({ peak: '最强', high: '强', mid: '中', low: '弱', silent: '静音' })[s.energy]} · 第 ${s.from_bar}–${s.from_bar + s.bars - 1} 小节`,
+      mark: m => `<b>${m.t.toFixed(3)}s</b> ${esc(m.kind)}${m.note ? '：' + esc(m.note) : ''}`,
+    },
+    energy: { peak: '最强', high: '强', mid: '中', low: '弱', silent: '静音' },
+  },
+};
+let LANG = localStorage.getItem('kadian-lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
+const L = () => S[LANG];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {};
+['--bg','--panel','--panel2','--line','--line2','--fg','--muted','--dim','--accent','--low','--mid','--high','--bass','--other','--vocals','--plan','--t1','--ok','--loose','--off','--mark'].forEach(k => C[k.slice(2)] = css(k));
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return String(m).padStart(2, '0') + ':' + s.toFixed(3).padStart(6, '0'); };
+const VCOL = v => v === 'ok' ? C.ok : v === 'loose' ? C.loose : C.off;
+
+let MAP = null, FPS = 30, ctx = null, ready = false, STEMS = [];
+const video = $('v');
+let playing = false, startCtx = 0, startOff = 0, rate = 1, sources = [];
+let cur = 0, zoom = 8, marks = [], hoverT = null, LANES = [];
+const fr = t => Math.round(t * FPS);
+
+// ---------- grid ----------
+function beatIndex(t) { const b = MAP.grid.beats; let lo = 0, hi = b.length - 1; if (t < b[0]) return -1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (b[m] <= t + 1e-4) lo = m; else hi = m - 1; } return lo; }
+function barBeat(t) {
+  if (!MAP.grid) return '—';
+  const k = beatIndex(t); if (k < 0) return '—';
+  const idx = k - MAP.grid.barOffset, m = MAP.grid.meter;
+  const bar = Math.floor(idx / m) + 1, beat = ((idx % m) + m) % m + 1;
+  return L().barBeatFmt(bar, beat);
+}
+const T1 = () => MAP.accents.filter(a => a.tier === 1).map(a => a.t);
+const secAt = t => MAP.sections.find(s => t >= s.a && t < s.b);
+
+// ---------- audio ----------
+function now() { return playing ? startOff + (ctx.currentTime - startCtx) * rate : startOff; }
+function gainsUpdate() { const solo = STEMS.some(s => s.solo); STEMS.forEach(s => { if (s.gain) s.gain.gain.setTargetAtTime((solo ? !s.solo : s.mute) ? 0 : 1, ctx.currentTime, 0.01); }); }
+function stopSources() { sources.forEach(n => { try { n.stop(); } catch (e) {} }); sources = []; }
+function play() {
+  if (!ready) return;
+  if (startOff >= MAP.dur - 0.05) startOff = 0;
+  ctx.resume();
+  const t0 = ctx.currentTime + 0.08;
+  sources = STEMS.filter(s => s.buf).map(s => { const n = ctx.createBufferSource(); n.buffer = s.buf; n.playbackRate.value = rate; n.connect(s.gain); n.start(t0, startOff); return n; });
+  startCtx = t0; playing = true;
+  video.playbackRate = rate; video.currentTime = startOff;
+  setTimeout(() => { if (playing) video.play().catch(() => {}); }, 80);
+  $('play').textContent = L().pause;
+}
+function pause() { if (!playing) return; startOff = now(); playing = false; stopSources(); video.pause(); seekVideo(startOff); $('play').textContent = L().play; }
+function seekVideo(t) { video.currentTime = (fr(t) + 0.5) / FPS; }
+function seek(t) { t = clamp(t, 0, MAP.dur - 0.001); if (playing) { stopSources(); playing = false; startOff = t; play(); } else { startOff = t; seekVideo(t); } cur = t; draw(); }
+function setRate(r) { const t = now(); rate = r; document.querySelectorAll('[data-rate]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.rate === r))); if (playing) { stopSources(); playing = false; startOff = t; play(); } }
+
+// ---------- static UI ----------
+function applyLang() {
+  document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en';
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === LANG)));
+  document.querySelectorAll('[data-i]').forEach(el => { const v = L()[el.dataset.i]; if (typeof v === 'string') el.textContent = v; });
+  document.title = L().title + (MAP && MAP.title ? ' · ' + MAP.title : '');
+  $('sub').textContent = (MAP && MAP.title ? MAP.title + ' — ' : '') + L().sub;
+  $('play').textContent = playing ? L().pause : L().play;
+  $('mnote').placeholder = L().notePh;
+  const sel = $('mkind'), keep = sel.selectedIndex; sel.innerHTML = L().kinds.map(k => `<option>${esc(k)}</option>`).join(''); sel.selectedIndex = Math.max(0, keep);
+  $('how').innerHTML = L().how.map(x => `<li>${x}</li>`).join('');
+  $('legend').innerHTML = [[C.t1, 0], [C.ok, 1], [C.loose, 2], [C.off, 3], [C.mark, 4]].map(([c, i]) => `<span><i class="dot" style="background:${c}"></i>${esc(L().legend[i])}</span>`).join('');
+  if (!MAP) return;
+  showSaveState();
+  buildChips(); buildMixer(); buildProblems(); buildLanes(); renderMarks(); layout(); draw();
+}
+function buildChips() {
+  const s = MAP.summary; const items = L().chips(s).filter(c => c[0] !== null);
+  const bpm = MAP.grid ? `<span class="chip"><b>${MAP.grid.bpm.toFixed(3)}</b>BPM${MAP.grid.steady ? '' : ' ~'}</span>` : '';
+  $('chips').innerHTML = bpm + items.map(([n, label, good]) => `<span class="chip ${good ? 'good' : 'warn'}"><b>${esc(n)}</b>${esc(label)}</span>`).join('');
+}
+function buildMixer() {
+  const m = $('mixer'); m.innerHTML = '';
+  STEMS.forEach(s => {
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.innerHTML = `<i class="dot" style="background:${s.color}"></i>${esc(L().stems[s.key] || s.key)}`;
+    const so = document.createElement('button'); so.className = 'tg solo'; so.textContent = L().solo; so.setAttribute('aria-pressed', String(!!s.solo));
+    const mu = document.createElement('button'); mu.className = 'tg mute'; mu.textContent = L().mute; mu.setAttribute('aria-pressed', String(!!s.mute));
+    so.onclick = () => { s.solo = !s.solo; so.setAttribute('aria-pressed', String(s.solo)); if (ctx) gainsUpdate(); };
+    mu.onclick = () => { s.mute = !s.mute; mu.setAttribute('aria-pressed', String(s.mute)); if (ctx) gainsUpdate(); };
+    m.append(nm, so, mu);
+  });
+}
+function buildProblems() {
+  const box = $('probs');
+  if (!MAP.problems.length) { box.innerHTML = `<div class="empty">${esc(L().noProbs)}</div>`; return; }
+  box.innerHTML = MAP.problems.map(p => `<div class="prob"><button class="jump" data-t="${p.t}">${p.t.toFixed(3)}s · f${p.frame}</button><div>${esc(p[LANG] || p.en)}</div></div>`).join('');
+  box.querySelectorAll('.jump').forEach(b => b.onclick = () => seek(+b.dataset.t - 0.6));
+}
+
+// ---------- timeline ----------
+const ov = $('ov'), zv = $('zv'), tip = $('tip');
+function buildLanes() {
+  const st = MAP.stems || {};
+  const music = Object.keys(st).length ? ['drums', 'bass', 'other', 'vocals'].filter(k => st[k]).map(k => ({ k, h: k === 'drums' ? 38 : 28 })) : [{ k: 'low', h: 26 }, { k: 'mid', h: 26 }, { k: 'high', h: 22 }];
+  LANES = [{ k: 'sec', h: 22 }, { k: 'grid', h: 16 }, { k: 'acc', h: 30 }, ...music, { k: 'plan', h: 28 }, { k: 'pic', h: 40 }, { k: 'marks', h: 22 }];
+}
+let LW = 70, laneY = {}, laneH = {}, ZH = 0;
+function layout() {
+  LW = zv.parentElement.clientWidth < 560 ? 52 : 70;
+  let y = 6; LANES.forEach(l => { laneY[l.k] = y; laneH[l.k] = l.h; y += l.h + 4; }); ZH = y + 18;
+  const dpr = window.devicePixelRatio || 1;
+  for (const [c, h] of [[ov, 54], [zv, ZH]]) { const w = c.parentElement.clientWidth - 24; c.style.width = w + 'px'; c.style.height = h + 'px'; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0); }
+}
+function win() { const span = Math.min(zoom, MAP.dur); if (span >= MAP.dur) return [0, MAP.dur]; let a = cur - span * 0.3; a = clamp(a, 0, MAP.dur - span); return [a, a + span]; }
+const SECCOL = { peak: '#3b2f5c', high: '#1f3a5c', mid: '#24414a', low: '#2a3446', silent: '#1a1f2a' };
+function envAt(key, t) { const e = MAP.env[key]; if (!e || !e.length) return -90; return e[clamp(Math.round(t * MAP.envHz), 0, e.length - 1)]; }
+function diamond(g, x, y, r) { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill(); }
+function draw() { if (!MAP) return; drawOverview(); drawZoom(); readout(); }
+function drawOverview() {
+  const g = ov.getContext('2d'), W = ov.clientWidth, H = 54, D = MAP.dur, X = t => t / D * W;
+  g.clearRect(0, 0, W, H); g.fillStyle = C.panel2; g.fillRect(0, 0, W, H);
+  MAP.sections.forEach(s => { g.fillStyle = SECCOL[s.energy] || '#2a3446'; g.fillRect(X(s.a), 0, Math.max(1, X(s.b) - X(s.a) - 1), 16); });
+  g.fillStyle = 'rgba(140,149,168,.35)'; g.beginPath(); g.moveTo(0, 50);
+  for (let x = 0; x <= W; x += 2) { const v = envAt('mix', x / W * D); g.lineTo(x, 50 - clamp((v + 50) / 45, 0, 1) * 26); }
+  g.lineTo(W, 50); g.fill();
+  MAP.events.forEach(e => { if (e.s < 0.3) return; g.fillStyle = VCOL(e.verdict); g.fillRect(X(e.t) - 1, 34, 2, 8 + 6 * Math.min(1, e.s)); });
+  MAP.accents.forEach(a => { if (a.tier === 1) { g.fillStyle = C.t1; diamond(g, X(a.t), 22, 4); } });
+  MAP.missed.forEach(m => { g.strokeStyle = C.off; g.lineWidth = 1.5; g.beginPath(); g.arc(X(m.t), 22, 6.5, 0, 7); g.stroke(); });
+  marks.forEach(m => { g.fillStyle = C.mark; g.fillRect(X(m.t) - 1, 0, 2, 54); });
+  const [a, b] = win(); g.strokeStyle = 'rgba(231,235,243,.7)'; g.lineWidth = 1; g.strokeRect(X(a) + .5, .5, X(b) - X(a) - 1, H - 1);
+  g.fillStyle = '#fff'; g.fillRect(X(cur) - 1, 0, 2, H);
+}
+function drawZoom() {
+  const g = zv.getContext('2d'), W = zv.clientWidth, H = ZH;
+  const [a, b] = win(), X = t => LW + (t - a) / (b - a) * (W - LW), span = b - a;
+  const vis = t => t >= a && t <= b;
+  g.clearRect(0, 0, W, H);
+  LANES.forEach((l, i) => { const y = laneY[l.k]; g.fillStyle = i % 2 ? C.panel : '#0E131C'; g.fillRect(LW, y, W - LW, l.h); g.fillStyle = C.muted; g.font = `12px ${css('--ui')}`; g.textBaseline = 'middle'; g.fillText(L().lanes[l.k] || l.k, 4, y + l.h / 2); });
+  if (MAP.grid) {
+    const B = MAP.grid.beats, m = MAP.grid.meter, off = MAP.grid.barOffset;
+    B.forEach((t, k) => { if (!vis(t)) return; const down = ((k - off) % m + m) % m === 0; if (span > 20 && !down) return; const x = X(t);
+      g.fillStyle = down ? 'rgba(231,235,243,.16)' : 'rgba(231,235,243,.06)'; g.fillRect(Math.round(x), laneY.grid, 1, H - laneY.grid - 18);
+      const bar = Math.floor((k - off) / m) + 1; if (down && (span <= 20 || bar % 4 === 1)) { g.fillStyle = C.muted; g.font = `11px ${css('--mono')}`; g.fillText(String(bar), x + 3, laneY.grid + 8); } });
+  }
+  MAP.sections.forEach(s => { if (s.b < a || s.a > b) return; const x0 = Math.max(LW, X(s.a)), x1 = Math.min(W, X(s.b)); g.fillStyle = SECCOL[s.energy] || '#2a3446'; g.fillRect(x0, laneY.sec, x1 - x0 - 1, 22);
+    g.save(); g.beginPath(); g.rect(x0, laneY.sec, x1 - x0 - 2, 22); g.clip(); g.fillStyle = C.fg; g.font = `600 12px ${css('--ui')}`; g.fillText(`${s.label} · ${L().energy[s.energy]}`, x0 + 6, laneY.sec + 11); g.restore(); });
+  const envLane = (key, lane, col, lo = -50, hi = -8) => { if (!MAP.env[key] || laneY[lane] == null) return; const y = laneY[lane], h = laneH[lane]; g.fillStyle = col; g.globalAlpha = .25; g.beginPath(); g.moveTo(LW, y + h);
+    for (let x = LW; x <= W; x += 1.5) { const v = envAt(key, a + (x - LW) / (W - LW) * span); g.lineTo(x, y + h - clamp((v - lo) / (hi - lo), 0, 1) * (h - 2)); } g.lineTo(W, y + h); g.fill(); g.globalAlpha = 1; };
+  const st = MAP.stems || {};
+  if (Object.keys(st).length) {
+    envLane('drums', 'drums', C.low); envLane('bass', 'bass', C.bass); envLane('other', 'other', C.other); envLane('vocals', 'vocals', C.vocals);
+    (st.drums || []).forEach(d => { if (!vis(d.t)) return; const x = X(d.t), y = laneY.drums;
+      if (d.c === 'kick') { g.fillStyle = C.low; g.beginPath(); g.arc(x, y + 28, 4.5, 0, 7); g.fill(); } else if (d.c === 'snare') { g.fillStyle = C.mid; g.fillRect(x - 3.5, y + 13, 7, 7); } else { g.fillStyle = C.high; g.fillRect(x - 1, y + 3, 2, 6); } });
+    ['bass', 'other', 'vocals'].forEach(k => (st[k] || []).forEach(n => { if (!vis(n.t)) return; const x = X(n.t), y = laneY[k]; g.fillStyle = C[k]; g.fillRect(x - 1, y + 3, 2, laneH[k] - 6 - (1 - n.s) * 10);
+      if (span <= 8 && n.note) { g.font = `10px ${css('--mono')}`; g.fillText(n.note, x + 3, y + 8); } }));
+  } else {
+    MAP.accents.forEach(e => { if (!vis(e.t) || laneY[e.band] == null) return; const x = X(e.t), y = laneY[e.band], h = laneH[e.band]; const r = 1.5 + 4 * e.strength;
+      g.fillStyle = C[e.band]; g.globalAlpha = e.tier === 3 ? .5 : 1; g.beginPath(); g.arc(x, y + h / 2, r, 0, 7); g.fill(); g.globalAlpha = 1; });
+  }
+  MAP.accents.forEach(e => { if (!vis(e.t)) return; const x = X(e.t), y = laneY.acc;
+    if (e.tier === 1) { g.fillStyle = 'rgba(255,209,102,.14)'; g.fillRect(x - 1, laneY.acc, 2, H - laneY.acc - 18); g.fillStyle = C.t1; diamond(g, x, y + 15, 8); }
+    else if (e.tier === 2) { g.fillStyle = 'rgba(231,235,243,.85)'; g.fillRect(x - 1, y + 8, 2, 14); }
+    else if (span <= 10) { g.fillStyle = C.dim; g.fillRect(x - 0.5, y + 12, 1, 6); } });
+  MAP.missed.forEach(m => { if (!vis(m.t)) return; g.strokeStyle = C.off; g.lineWidth = 2; g.beginPath(); g.arc(X(m.t), laneY.acc + 15, 12, 0, 7); g.stroke(); });
+  // planned moments: height = weight, colour = music verdict; a ring when the picture is wrong
+  MAP.moments.forEach(p => { if (!vis(p.t)) return; const x = X(p.t), y = laneY.plan, h = 6 + Math.min(3, p.weight) * 6;
+    g.fillStyle = p.kind === 'tick' ? C.dim : VCOL(p.music.verdict); g.fillRect(x - 1, y + laneH.plan - h, 2, h);
+    if (['early', 'late', 'none'].includes(p.picture.verdict)) { g.strokeStyle = C.off; g.lineWidth = 1.5; g.strokeRect(x - 4, y + 2, 8, 8); }
+    g.fillStyle = 'rgba(255,116,184,.5)'; g.fillRect(x - 0.5, laneY.pic, 1, laneH.pic);
+    if (span <= 4.5) { g.fillStyle = C.plan; g.font = `10px ${css('--ui')}`; g.fillText(p.name.slice(0, 18), x + 6, y + 6); } });
+  // picture: change curve and events
+  const ch = MAP.change, y0 = laneY.pic, h0 = laneH.pic;
+  g.strokeStyle = 'rgba(231,235,243,.35)'; g.lineWidth = 1; g.beginPath();
+  const f0 = Math.max(0, Math.floor(a * FPS)), f1 = Math.min(ch.length - 1, Math.ceil(b * FPS));
+  for (let f = f0; f <= f1; f++) { const x = X(f / FPS), yy = y0 + h0 - clamp(ch[f] / 60, 0, 1) * (h0 - 4); f === f0 ? g.moveTo(x, yy) : g.lineTo(x, yy); }
+  g.stroke();
+  if (span <= 4.5) { g.fillStyle = 'rgba(231,235,243,.08)'; for (let f = f0; f <= f1; f++) { if (f % 2) g.fillRect(X(f / FPS), y0, X((f + 1) / FPS) - X(f / FPS), 3); } }
+  MAP.events.forEach(e => { if (!vis(e.t)) return; const x = X(e.t), r = 3 + 6 * Math.min(1, e.s); g.globalAlpha = e.s < 0.3 ? .45 : 1; g.fillStyle = VCOL(e.verdict); g.beginPath(); g.arc(x, y0 + h0 / 2, r, 0, 7); g.fill(); g.globalAlpha = 1;
+    if (span <= 4.5 && e.s >= 0.45 && e.verdict !== 'ok' && e.off_ms != null) { g.fillStyle = VCOL(e.verdict); g.font = `10px ${css('--mono')}`; g.fillText((e.off_ms > 0 ? '+' : '') + Math.round(e.off_ms) + 'ms', x + r + 3, y0 + h0 / 2); } });
+  marks.forEach(m => { if (!vis(m.t)) return; const x = X(m.t), y = laneY.marks; g.fillStyle = C.mark; g.fillRect(x - 1, laneY.sec, 2, H - laneY.sec - 18); g.beginPath(); g.moveTo(x - 6, y + 4); g.lineTo(x + 6, y + 4); g.lineTo(x, y + 16); g.closePath(); g.fill(); });
+  g.fillStyle = C.muted; g.font = `11px ${css('--mono')}`; g.textBaseline = 'alphabetic';
+  const step = span <= 5 ? 0.5 : span <= 10 ? 1 : span <= 20 ? 2 : span <= 60 ? 5 : 10;
+  for (let t = Math.ceil(a / step) * step; t <= b; t += step) { const x = X(t); g.fillRect(x, H - 16, 1, 4); g.fillText(t.toFixed(step < 1 ? 1 : 0) + 's', x + 2, H - 4); }
+  g.fillStyle = '#fff'; g.fillRect(X(cur) - 1, 0, 2, H - 14);
+  if (hoverT != null && vis(hoverT)) { g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(X(hoverT), 0, 1, H - 14); }
+}
+function readout() {
+  $('tc').innerHTML = `${fmt(cur)} <span>· ${esc(L().frame)} ${fr(cur)}</span>`;
+  $('madd').textContent = L().markAt(fmt(cur));
+  $('barbeat').textContent = barBeat(cur);
+  const s = secAt(cur); $('secname').textContent = s ? `${s.label} · ${L().energy[s.energy]}` : '—';
+  const p = MAP.moments.filter(p => Math.abs(p.t - cur) < 0.26).sort((x, y) => Math.abs(x.t - cur) - Math.abs(y.t - cur))[0];
+  $('planNow').textContent = p ? `${p.t.toFixed(3)}s ${p.name}` : '—';
+  const n = T1().find(t => t > cur + 0.001);
+  $('nextt1').textContent = n != null ? `${n.toFixed(3)} s (${L().inS((n - cur).toFixed(2))})` : '—';
+}
+function tFromZoom(ev) { const r = zv.getBoundingClientRect(), [a, b] = win(); return a + clamp((ev.clientX - r.left - LW) / (r.width - LW), 0, 1) * (b - a); }
+let drag = false;
+zv.addEventListener('pointerdown', ev => { drag = true; zv.setPointerCapture(ev.pointerId); seek(tFromZoom(ev)); });
+zv.addEventListener('pointermove', ev => { const t = tFromZoom(ev); hoverT = t; if (drag) seek(t); else { showTip(ev, t); draw(); } });
+zv.addEventListener('pointerup', () => { drag = false; });
+zv.addEventListener('pointerleave', () => { hoverT = null; tip.style.display = 'none'; draw(); });
+ov.addEventListener('pointerdown', ev => { const r = ov.getBoundingClientRect(); seek((ev.clientX - r.left) / r.width * MAP.dur); });
+function showTip(ev, t) {
+  const r = zv.getBoundingClientRect(), y = ev.clientY - r.top, [a, b] = win(), pxs = (b - a) / (r.width - LW);
+  const lane = LANES.find(l => y >= laneY[l.k] && y < laneY[l.k] + l.h); let html = '';
+  const nearest = arr => { let best = null, bd = 9; (arr || []).forEach(e => { const d = Math.abs(e.t - t); if (d < bd) { bd = d; best = e; } }); return bd <= 8 * pxs ? best : null; };
+  const T = L().tip;
+  if (lane) {
+    const k = lane.k, st = MAP.stems || {};
+    if (k === 'pic') { const e = nearest(MAP.events); if (e) html = T.ev(e); }
+    else if (k === 'plan') { const p = nearest(MAP.moments); if (p) html = T.plan(p); }
+    else if (k === 'acc') { const e = nearest(MAP.accents); if (e) html = T.acc(e); }
+    else if (['low', 'mid', 'high'].includes(k)) { const e = nearest(MAP.accents.filter(x => x.band === k)); if (e) html = T.acc(e); }
+    else if (st[k]) { const e = nearest(st[k]); if (e) html = T.stem(L().lanes[k], e); }
+    else if (k === 'marks') { const m = nearest(marks); if (m) html = T.mark(m); }
+    else if (k === 'sec') { const s = secAt(t); if (s) html = T.sec(s); }
+  }
+  if (!html) { tip.style.display = 'none'; return; }
+  tip.innerHTML = html; tip.style.display = 'block';
+  const wrap = $('zwrap').getBoundingClientRect(); let lx = ev.clientX - wrap.left + 14; if (lx > wrap.width - 310) lx = ev.clientX - wrap.left - 310;
+  tip.style.left = Math.max(4, lx) + 'px'; tip.style.top = (ev.clientY - wrap.top + 14) + 'px';
+}
+
+// ---------- controls ----------
+$('play').onclick = () => playing ? pause() : play();
+$('back').onclick = () => { pause(); seek((fr(cur) - 1) / FPS); };
+$('fwd').onclick = () => { pause(); seek((fr(cur) + 1) / FPS); };
+$('prevAcc').onclick = () => { const l = T1().filter(t => t < cur - 0.05); if (l.length) seek(l[l.length - 1]); };
+$('nextAcc').onclick = () => { const n = T1().find(t => t > cur + 0.05); if (n != null) seek(n); };
+document.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => setRate(+b.dataset.rate));
+document.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { zoom = +b.dataset.zoom; document.querySelectorAll('[data-zoom]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); });
+document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { LANG = b.dataset.lang; localStorage.setItem('kadian-lang', LANG); applyLang(); });
+const beatLen = () => MAP.grid ? MAP.grid.beat : 0.5;
+document.addEventListener('keydown', ev => {
+  if (!MAP || ev.target.matches('input,select,textarea')) return;
+  if (ev.code === 'Space') { ev.preventDefault(); playing ? pause() : play(); }
+  else if (ev.key === 'ArrowLeft') { ev.preventDefault(); pause(); seek(ev.shiftKey ? cur - beatLen() : (fr(cur) - 1) / FPS); }
+  else if (ev.key === 'ArrowRight') { ev.preventDefault(); pause(); seek(ev.shiftKey ? cur + beatLen() : (fr(cur) + 1) / FPS); }
+  else if (ev.key === 'm' || ev.key === 'M') { ev.preventDefault(); addMark(); }
+});
+window.addEventListener('resize', () => { if (MAP) { layout(); draw(); } });
+video.addEventListener('loadedmetadata', () => { if (video.videoWidth) { const r = video.videoWidth / video.videoHeight; $('vbox').style.setProperty('--ar', `${video.videoWidth}/${video.videoHeight}`); $('vbox').style.setProperty('--arn', String(r)); } });
+function tick() {
+  if (playing) {
+    cur = now();
+    if (cur >= MAP.dur) { pause(); startOff = MAP.dur; cur = MAP.dur; }
+    else { const err = video.currentTime - cur; if (Math.abs(err) > 0.25) video.currentTime = cur; else video.playbackRate = rate * (1 - clamp(err * 1.5, -0.08, 0.08)); }
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---------- marks ----------
+const LS = 'kadian-marks:' + location.host + location.pathname;
+function renderMarks() {
+  const box = $('marks');
+  if (!marks.length) { box.innerHTML = `<div class="empty">${L().noMarks}</div>`; draw(); return; }
+  box.innerHTML = '';
+  marks.slice().sort((x, y) => x.t - y.t).forEach(m => {
+    const row = document.createElement('div'); row.className = 'mk';
+    const ki = S.en.kinds.indexOf(m.kind), kind = ki >= 0 ? L().kinds[ki] : (m.label || m.kind);
+    row.innerHTML = `<button class="t">${fmt(m.t)} · f${m.frame}</button><span class="k">${esc(kind)}</span><span class="tx">${esc(m.note || '')}</span>`;
+    row.querySelector('.t').onclick = () => seek(m.t - 0.5);
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.setAttribute('aria-label', 'delete');
+    x.onclick = () => { marks = marks.filter(k => k !== m); saveMarks(); renderMarks(); };
+    row.append(x); box.append(row);
+  });
+  draw();
+}
+let saveState = 'idle';
+function showSaveState() { $('mstate').textContent = saveState === 'saved' ? L().saved(marks.length) : saveState === 'failed' ? L().notSaved : L().willSave; }
+async function saveMarks() {
+  localStorage.setItem(LS, JSON.stringify(marks));
+  try { const r = await fetch('marks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(marks) }); saveState = r.ok ? 'saved' : 'failed'; }
+  catch (e) { saveState = 'failed'; }
+  showSaveState();
+}
+function addMark() {
+  if (!MAP) return;
+  const t = Math.round(cur * 1000) / 1000, sel = $('mkind');
+  marks.push({ t, frame: fr(t), kind: S.en.kinds[sel.selectedIndex] || sel.value, label: sel.value, note: $('mnote').value.trim().slice(0, 160), at: new Date().toISOString() });
+  $('mnote').value = ''; saveMarks(); renderMarks();
+}
+$('madd').onclick = addMark;
+$('mexport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(marks, null, 1)], { type: 'application/json' })); a.download = 'marks.json'; a.click(); };
+async function initMarks() {
+  try { const r = await fetch('marks.json', { cache: 'no-store' }); if (r.ok) marks = await r.json(); } catch (e) {}
+  if (!marks.length) { try { marks = JSON.parse(localStorage.getItem(LS) || '[]'); } catch (e) { marks = []; } }
+  $('madd').disabled = false; renderMarks();
+}
+
+// ---------- boot ----------
+async function boot() {
+  applyLang();
+  MAP = await (await fetch('map.json', { cache: 'no-store' })).json();
+  FPS = MAP.fps || 30;
+  const COLS = { film: '#E7EBF3', music: '#E7EBF3', stem_drums: C.low, stem_bass: C.bass, stem_other: C.other, stem_vocals: C.vocals };
+  const keys = Object.keys(MAP.audio || {});
+  const main = keys.includes('film') ? 'film' : 'music';
+  STEMS = keys.map(k => ({ key: k, file: MAP.audio[k], color: COLS[k] || C.muted, mute: k !== main }));
+  applyLang(); requestAnimationFrame(tick); initMarks();
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    let done = 0;
+    await Promise.all(STEMS.map(async s => {
+      const res = await fetch(s.file); if (!res.ok) { done++; return; }
+      s.buf = await ctx.decodeAudioData(await res.arrayBuffer()); s.gain = ctx.createGain(); s.gain.connect(ctx.destination);
+      done++; $('loadbar').style.width = (done / STEMS.length * 100) + '%';
+    }));
+    gainsUpdate(); ready = true; $('play').disabled = false; $('loading').hidden = true;
+  } catch (e) { $('loadtxt').textContent = L().loadFail; }
+}
+seekVideo(0);
+boot();
+})();
+</script>
+</body>
+</html>

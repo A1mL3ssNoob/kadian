@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kadian"
+version = "0.1.0"
+description = "Measure the beats in music and the frame-by-frame change in video, so edits land on the beat (卡点)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22"]
+authors = [{ name = "kadian contributors" }]
+keywords = ["beat", "beat-sync", "music", "video", "editing", "onset", "tempo", "remotion", "ffmpeg", "agent-skills", "卡点"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Analysis",
+  "Topic :: Multimedia :: Video",
+]
+
+[project.optional-dependencies]
+stems = ["demucs>=4.0"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+kadian = "kadian.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kadian = ["viewer/*.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
