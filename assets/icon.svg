@@ -1,4 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#ea580c"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">K</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="2" x2="52" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F1F3F4"/>
+    </linearGradient>
+    <linearGradient id="clipA" x1="10" y1="18" x2="28" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#669DF6"/>
+      <stop offset="100%" stop-color="#1A73E8"/>
+    </linearGradient>
+    <linearGradient id="clipB" x1="36" y1="23" x2="54" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34A853"/>
+      <stop offset="100%" stop-color="#137333"/>
+    </linearGradient>
+    <linearGradient id="needle" x1="32" y1="15" x2="32" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EA4335"/>
+      <stop offset="100%" stop-color="#C5221F"/>
+    </linearGradient>
+    <linearGradient id="hitGold" x1="27" y1="9" x2="37" y2="19" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDD663"/>
+      <stop offset="100%" stop-color="#F9AB00"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Google Material 3 clean light squircle -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#DADCE0" stroke-width="1.5"/>
+
+  <!-- Left audio-beat clip (Clip A, stepped up before the cut) -->
+  <rect x="9.5" y="19" width="18.5" height="24" rx="5.5" fill="url(#clipA)"/>
+  <!-- Symmetrical 3-bar audio beat pulse centered at x=18.75, y=31 -->
+  <rect x="13.55" y="29" width="2.4" height="7" rx="1.2" fill="#FFFFFF" fill-opacity="0.9"/>
+  <rect x="17.55" y="25" width="2.4" height="11" rx="1.2" fill="#FFFFFF"/>
+  <rect x="21.55" y="27.5" width="2.4" height="8.5" rx="1.2" fill="#FFFFFF" fill-opacity="0.9"/>
+
+  <!-- Right video clip (Clip B, stepped down after the cut) -->
+  <rect x="36" y="24" width="18.5" height="24" rx="5.5" fill="url(#clipB)"/>
+  <!-- Clean play / frame chevron optically centered at x=45.25, y=36 -->
+  <path d="M42.8 31.4 L49.4 36 L42.8 40.6 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+
+  <!-- Central razor-sharp beat playhead & downbeat cap (卡点) -->
+  <rect x="30.25" y="16" width="3.5" height="38" rx="1.75" fill="url(#needle)"/>
+  <!-- Downbeat diamond cap -->
+  <path d="M32 9 L37.4 14.4 L32 19.8 L26.6 14.4 Z" fill="url(#hitGold)" stroke="#FFFFFF" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- Precision sync-lock node at exact cut intersection -->
+  <circle cx="32" cy="33.5" r="3.4" fill="#FFFFFF"/>
+  <circle cx="32" cy="33.5" r="1.9" fill="#EA4335"/>
 </svg>
