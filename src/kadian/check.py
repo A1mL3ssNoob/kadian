@@ -6,21 +6,28 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import media, music as music_mod, onsets as onsets_mod, plan as plan_mod, visual
+from . import media, music as music_mod, onsets as onsets_mod, plan as plan_mod, speech as speech_mod, visual
 from .i18n import tr
 
 OK_MS, LOOSE_MS = 35.0, 85.0  # within ~1 frame at 30 fps (2 at 60) is on; within ~2.5 frames is close
+PERCEPTUAL_LATE_OK_MS, PERCEPTUAL_LATE_LOOSE_MS = 50.0, 100.0
+PERCEPTUAL_EARLY_OK_MS, PERCEPTUAL_EARLY_LOOSE_MS = 25.0, 60.0
 AV_OFFSET_ERR_MS = 35.0  # audio inside the video shifted by this much or more is a real sync error
 STRONG_EVENT = 0.45  # picture change that reads as a beat by itself
 HEARD = 0.15  # weaker attacks (reverb tails, faint hats) do not count as a hit to cut on
 SEEN = 0.15  # anything weaker is hard to see
 
 
-def verdict(off_ms: float | None) -> str:
+def verdict(off_ms: float | None, perceptual: bool = False) -> str:
     if off_ms is None:
         return "none"
+    if not perceptual:
+        a = abs(off_ms)
+        return "ok" if a <= OK_MS else "loose" if a <= LOOSE_MS else "off"
+    if off_ms >= 0:
+        return "ok" if off_ms <= PERCEPTUAL_LATE_OK_MS else "loose" if off_ms <= PERCEPTUAL_LATE_LOOSE_MS else "off"
     a = abs(off_ms)
-    return "ok" if a <= OK_MS else "loose" if a <= LOOSE_MS else "off"
+    return "ok" if a <= PERCEPTUAL_EARLY_OK_MS else "loose" if a <= PERCEPTUAL_EARLY_LOOSE_MS else "off"
 
 
 def estimate_offset(x: np.ndarray, y: np.ndarray, sr: int) -> float | None:
@@ -48,7 +55,8 @@ def estimate_offset(x: np.ndarray, y: np.ndarray, sr: int) -> float | None:
 
 
 def run(video, plan=None, music=None, music_offset: float = 0.0, fps: float | None = None, bpm: float | None = None,
-        meter: int = 4, bar_line: float | None = None, plan_fps: float | None = None, stems=None) -> dict:
+        meter: int = 4, bar_line: float | None = None, plan_fps: float | None = None, stems=None,
+        perceptual: bool = False, speech=None, lead_ms: float | None = None) -> dict:
     info = media.probe(video)
     if info["video"] is None:
         raise media.MediaError(tr(f"{video} has no video stream.", f"{video} 里没有画面。"))
@@ -70,17 +78,26 @@ def run(video, plan=None, music=None, music_offset: float = 0.0, fps: float | No
     mus = music_mod.analyze(x, sr, bpm=bpm, meter=meter, bar_line=bar_line, source=source)
     if stems:
         music_mod.attach_stems(mus, stems, offset=music_offset if music else 0.0)
-    moments = plan_mod.load(plan, fps=plan_fps or pic.fps) if isinstance(plan, (str, bytes)) or hasattr(plan, "__fspath__") else plan_mod.normalize(plan or [], fps=plan_fps or pic.fps)
+    plan_meta: dict = {}
+    if isinstance(plan, (str, bytes)) or hasattr(plan, "__fspath__"):
+        moments, plan_meta = plan_mod.load_meta(plan, fps=plan_fps or pic.fps)
+    else:
+        moments = plan_mod.normalize(plan or [], fps=plan_fps or pic.fps)
+    eff_lead_ms = float(plan_meta.get("lead_ms", 0.0)) if lead_ms is None else float(lead_ms)
+    speech_obj = speech_mod.load(speech) if speech is not None else None
+
     report = {
         "video": {"path": str(video), "fps": pic.fps, "frames": pic.n, "duration": round(pic.duration, 4),
                   "width": pic.width, "height": pic.height, "variable_rate": pic.variable_rate},
         "music": music_summary(mus),
         "audio_offset_ms": av_offset,
-        "moments": [check_moment(m, pic, mus) for m in moments],
+        "perceptual": bool(perceptual),
+        "lead_ms": round(eff_lead_ms, 2),
+        "moments": [check_moment(m, pic, mus, perceptual=perceptual, lead_ms=eff_lead_ms) for m in moments],
     }
-    report["unplanned"] = unplanned(pic, mus, moments)
-    report["missed"] = missed(pic, mus)
-    report["quality"] = quality_issues(report, pic, mus)
+    report["unplanned"] = unplanned(pic, mus, moments, perceptual=perceptual, lead_ms=eff_lead_ms)
+    report["missed"] = missed(pic, mus, lead_ms=eff_lead_ms)
+    report["quality"] = quality_issues(report, pic, mus, speech_obj=speech_obj, lead_ms=eff_lead_ms)
     report["summary"] = summarize(report)
     return report, pic, mus
 
@@ -102,11 +119,12 @@ def _pos(mus, t):
     return f"{bar}.{beat:.2f}".rstrip("0").rstrip(".")
 
 
-def check_moment(m: dict, pic, mus) -> dict:
+def check_moment(m: dict, pic, mus, perceptual: bool = False, lead_ms: float = 0.0) -> dict:
     f = pic.frame(m["t"])
+    music_t = m["t"] + float(lead_ms) / 1000.0
     out = dict(m)
     out["frame"] = f
-    out["position"] = _pos(mus, m["t"])
+    out["position"] = _pos(mus, music_t)
     # ---- picture
     if m["kind"] == "tick":
         out["picture"] = {"verdict": "skip"}
@@ -127,16 +145,16 @@ def check_moment(m: dict, pic, mus) -> dict:
         out["picture"] = {"verdict": v, "peak_frame": int(j), "offset_frames": int(d), "strength": round(st, 3)}
     # ---- music: is there a clear attack right there? (any tier: a cut on a soft piano note is
     # on time). Whether the hit is big enough for the moment is a separate question.
-    hit = mus.nearest(m["t"], 3, within=0.5, min_strength=HEARD)
+    hit = mus.nearest(music_t, 3, within=0.5, min_strength=HEARD)
     light = False
     if m["weight"] >= 2:
-        top = mus.nearest(m["t"], 1, within=LOOSE_MS / 1000)
+        top = mus.nearest(music_t, 1, within=LOOSE_MS / 1000)
         if top is not None:
             hit = top
         elif hit is not None:
             light = True
-    off = None if hit is None else round((hit["t"] - m["t"]) * 1000, 1)
-    mv = {"verdict": verdict(off), "off_ms": off, "light": light}
+    off = None if hit is None else round((hit["t"] - music_t) * 1000, 1)
+    mv = {"verdict": verdict(off, perceptual=perceptual), "off_ms": off, "light": light}
     if hit is not None:
         mv["hit"] = {k: hit[k] for k in ("t", "tier", "band", "strength") if k in hit}
         mv["hit"]["position"] = _pos(mus, hit["t"])
@@ -144,28 +162,32 @@ def check_moment(m: dict, pic, mus) -> dict:
             mv["hit"]["why"] = hit["why"]
     out["music"] = mv
     if mv["verdict"] != "ok" or light:
-        sg = suggest(m, pic, mus)
+        sg = suggest(m, pic, mus, lead_ms=lead_ms)
         if sg is not None and abs(sg["frame"] - f) >= 1:
             out["suggest"] = sg
     if mus.grid is not None:
-        out["grid"] = mus.grid.grid_label(m["t"])
+        out["grid"] = mus.grid.grid_label(music_t)
     return out
 
 
-def suggest(m: dict, pic, mus):
+def suggest(m: dict, pic, mus, lead_ms: float = 0.0):
     """The nearest strong hit (tier 1 for heavy moments) within 0.4 s, as a time and a frame."""
+    lead_s = float(lead_ms) / 1000.0
+    music_t = m["t"] + lead_s
     if m["weight"] >= 2:
-        hit = mus.nearest(m["t"], 1, within=0.4)
+        hit = mus.nearest(music_t, 1, within=0.4)
     else:
-        hit = mus.nearest(m["t"], 2, within=0.4) or mus.nearest(m["t"], 3, within=0.4, min_strength=HEARD)
+        hit = mus.nearest(music_t, 2, within=0.4) or mus.nearest(music_t, 3, within=0.4, min_strength=HEARD)
     if hit is None:
         return None
-    return {"t": hit["t"], "frame": pic.frame(hit["t"]), "position": _pos(mus, hit["t"]), "tier": hit["tier"], "band": hit["band"]}
+    vt = round(max(0.0, float(hit["t"]) - lead_s), 4)
+    return {"t": vt, "frame": pic.frame(vt), "position": _pos(mus, hit["t"]), "tier": hit["tier"], "band": hit["band"]}
 
 
-def unplanned(pic, mus, moments) -> list:
+def unplanned(pic, mus, moments, perceptual: bool = False, lead_ms: float = 0.0) -> list:
     # frames each planned moment accounts for: a cut its own frame +-3, a hit the stretch its
     # check looks at (a move that eases into the beat peaks up to a quarter second early)
+    lead_s = float(lead_ms) / 1000.0
     spans = []
     for m in moments:
         f = pic.frame(m["t"])
@@ -179,31 +201,35 @@ def unplanned(pic, mus, moments) -> list:
             continue
         if any(a <= e["frame"] <= b for a, b in spans):
             continue
-        hit = mus.nearest(e["t"], 3, within=0.5, min_strength=HEARD)
-        off = None if hit is None else round((hit["t"] - e["t"]) * 1000, 1)
+        music_t = e["t"] + lead_s
+        hit = mus.nearest(music_t, 3, within=0.5, min_strength=HEARD)
+        off = None if hit is None else round((hit["t"] - music_t) * 1000, 1)
         d = dict(e)
-        d.update({"off_ms": off, "verdict": verdict(off), "position": _pos(mus, e["t"])})
+        d.update({"off_ms": off, "verdict": verdict(off, perceptual=perceptual), "position": _pos(mus, music_t)})
         if hit is not None:
-            d["hit"] = {"t": hit["t"], "tier": hit["tier"], "band": hit["band"], "frame": pic.frame(hit["t"])}
+            vt = max(0.0, float(hit["t"]) - lead_s)
+            d["hit"] = {"t": hit["t"], "tier": hit["tier"], "band": hit["band"], "frame": pic.frame(vt)}
         out.append(d)
     return out
 
 
-def missed(pic, mus) -> list:
+def missed(pic, mus, lead_ms: float = 0.0) -> list:
+    lead_s = float(lead_ms) / 1000.0
     out = []
     for a in mus.accents:
         if a["tier"] != 1 or a["t"] > pic.duration:
             continue
         if a.get("why") == "start" and a["t"] < 0.5:  # the picture is already up when the music starts
             continue
-        f = pic.frame(a["t"])
+        vt = max(0.0, float(a["t"]) - lead_s)
+        f = pic.frame(vt)
         near = [e for e in pic.events if abs(e["frame"] - f) <= 3 and e["strength"] >= 0.3]
         if not near:
-            out.append({"t": a["t"], "frame": f, "why": a.get("why", ""), "band": a["band"], "position": _pos(mus, a["t"])})
+            out.append({"t": round(vt, 4), "frame": f, "why": a.get("why", ""), "band": a["band"], "position": _pos(mus, a["t"])})
     return out
 
 
-def quality_issues(r: dict, pic, mus) -> list[dict]:
+def quality_issues(r: dict, pic, mus, speech_obj=None, lead_ms: float = 0.0) -> list[dict]:
     """Catch edits that measure 'on the beat' yet fail visually:
     - crowded cuts/hits too close together to read (< min(0.25s, 0.45 * beat))
     - hierarchy inversion: big structural moments visually weaker than ordinary cuts
@@ -280,6 +306,27 @@ def quality_issues(r: dict, pic, mus) -> list[dict]:
                     i = j
                 else:
                     i += 1
+    if speech_obj is not None:
+        lead_s = float(lead_ms) / 1000.0
+        for m in r["moments"]:
+            if m["kind"] == "cut" and m["t"] > 0.05:
+                w = speech_mod.inside_word(speech_obj, m["t"])
+                if w is not None:
+                    music_t = m["t"] + lead_s
+                    pause_hits = [
+                        a for a in mus.accents
+                        if a["tier"] <= 2 and abs(a["t"] - music_t) <= 0.6 and speech_mod.in_pause(speech_obj, a["t"] - lead_s)
+                    ]
+                    item = {
+                        "t": m["t"], "frame": m["frame"], "what": "speech_cut",
+                        "moment": m, "word": w,
+                    }
+                    if pause_hits:
+                        best_p = min(pause_hits, key=lambda a: abs(a["t"] - music_t))
+                        st = round(max(0.0, float(best_p["t"]) - lead_s), 4)
+                        item["suggest_t"] = st
+                        item["suggest_frame"] = pic.frame(st)
+                    out.append(item)
     return out
 
 
@@ -305,6 +352,7 @@ def summarize(r: dict) -> dict:
         "unplanned_off": sum(1 for u in r["unplanned"] if u["verdict"] in ("off", "none")),
         "missed_tier1": len(r["missed"]),
         "quality_issues": len(qual),
+        "speech_cuts": sum(1 for q in qual if q.get("what") == "speech_cut"),
         "av_sync_error": bool(r.get("audio_offset_ms") is not None and abs(r["audio_offset_ms"]) >= AV_OFFSET_ERR_MS),
         "median_sound_after_picture_ms": round(float(np.median(offs)), 1) if offs else None,
         "bpm": t1.get("bpm"),
@@ -346,7 +394,7 @@ def fix_hint(p: dict, fps: float) -> dict:
     if what == "av_offset":
         off = p["offset_ms"]
         return {"action": "shift_audio", "offset_ms": off, "delta_frames": int(round(-off / 1000.0 * fps))}
-    if "moment" in p:
+    if "moment" in p and what != "speech_cut":
         m = p["moment"]
         if "suggest" in m:
             sg = m["suggest"]
@@ -371,6 +419,11 @@ def fix_hint(p: dict, fps: float) -> dict:
         return {"action": "widen_or_mark_tick", "target_frame": p["frame"]}
     if what == "monotonous":
         return {"action": "replace_filler_pulse", "start_t": p["t"], "end_t": p["end_t"]}
+    if what == "speech_cut":
+        if p.get("suggest_t") is not None:
+            return {"action": "move_or_jl_cut", "target_t": p["suggest_t"], "target_frame": p["suggest_frame"],
+                    "delta_frames": int(p["suggest_frame"] - p["frame"])}
+        return {"action": "use_jl_cut"}
     return {}
 
 
@@ -459,6 +512,19 @@ def describe(p: dict, fps: float) -> str:
             f'mechanical beat pulsing from {p["t"]:.2f}s to {p["end_t"]:.2f}s ({p["beats"]} beats with uniform small motion, strength ~{p["mean_strength"]:.2f}, no real cuts). Replace decorative bounces with real visual events.',
             f'{p["t"]:.2f}–{p["end_t"]:.2f} 秒连续 {p["beats"]} 拍出现几乎同幅度的机械抖动（强度约 {p["mean_strength"]:.2f}，没有真正换景）。把装饰性晃动换成真实的画面事件或留白。',
         )
+    if p["what"] == "speech_cut":
+        m = p["moment"]
+        w = p["word"]
+        fix = ""
+        if p.get("suggest_t") is not None:
+            fix = tr(f' Move to pause beat {p["suggest_t"]:.3f}s (frame {p["suggest_frame"]}) or use a J/L-cut.',
+                     f' 可移到停顿拍点 {p["suggest_t"]:.3f} 秒（第 {p["suggest_frame"]} 帧），或改用 J/L-cut。')
+        else:
+            fix = tr(" Use a J/L-cut so the voice continues across the edit.", " 请用 J/L-cut 让口播声跨过切点。")
+        return tr(
+            f'cut "{m["name"]}" splits spoken word "{w["word"]}" ({w["start"]:.2f}-{w["end"]:.2f}s).{fix}',
+            f'切点「{m["name"]}」把口播词「{w["word"]}」（{w["start"]:.2f}-{w["end"]:.2f} 秒）劈成了两半。{fix}',
+        )
     a = p["accent"]
     why = {"section": tr("a new section starts", "新段落开始"), "drop": tr("the drop", "高潮进来"), "start": tr("the music starts", "音乐开始"), "strongest": tr("one of the strongest hits", "全曲最重的几下之一")}.get(a["why"], a["why"])
     return tr(f'big hit ({why}, {pos_words(a["position"])}) with nothing happening on screen. This is where a cut or the biggest visual moment belongs.',
@@ -512,8 +578,10 @@ def format_report(r: dict) -> str:
             lines.append(tr(f'  picture: {s["cuts_on_frame"]} of {s["cuts"]} cuts on their exact frame', f'  画面：{s["cuts"]} 个切点里 {s["cuts_on_frame"]} 个正好在计划的那一帧'))
         if s["hits"]:
             lines.append(tr(f'  picture: {s["hits_on_time"]} of {s["hits"]} hits peak on the beat', f'  画面：{s["hits"]} 个动作里 {s["hits_on_time"]} 个的最大变化落在拍点上'))
-        lines.append(tr(f'  music: {s["music_ok"]} of {s["timed"]} on a hit (within {OK_MS:.0f} ms), {s["music_loose"]} close (within {LOOSE_MS:.0f} ms), {s["music_off"]} off',
-                        f'  音乐：{s["timed"]} 个里 {s["music_ok"]} 个卡在重音上（{OK_MS:.0f} 毫秒内），{s["music_loose"]} 个差一点（{LOOSE_MS:.0f} 毫秒内），{s["music_off"]} 个没卡上'))
+        ok_win = f"-{PERCEPTUAL_EARLY_OK_MS:.0f}/+{PERCEPTUAL_LATE_OK_MS:.0f}" if r.get("perceptual") else f"{OK_MS:.0f}"
+        loose_win = f"-{PERCEPTUAL_EARLY_LOOSE_MS:.0f}/+{PERCEPTUAL_LATE_LOOSE_MS:.0f}" if r.get("perceptual") else f"{LOOSE_MS:.0f}"
+        lines.append(tr(f'  music: {s["music_ok"]} of {s["timed"]} on a hit (within {ok_win} ms), {s["music_loose"]} close (within {loose_win} ms), {s["music_off"]} off',
+                        f'  音乐：{s["timed"]} 个里 {s["music_ok"]} 个卡在重音上（{ok_win} 毫秒内），{s["music_loose"]} 个差一点（{loose_win} 毫秒内），{s["music_off"]} 个没卡上'))
     lines.append(tr(f'picture changes not in the plan that read as beats: {s["unplanned_strong"]}, of which {s["unplanned_off"]} off the music',
                     f'计划外、强到像卡点的画面变化：{s["unplanned_strong"]} 个，其中 {s["unplanned_off"]} 个不在音乐的点上'))
     lines.append(tr(f'structural hits in the music with nothing on screen: {s["missed_tier1"]}', f'音乐里的结构重拍、画面上没有回应的：{s["missed_tier1"]} 个'))

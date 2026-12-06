@@ -31,6 +31,8 @@ class Music:
     sections: list = field(default_factory=list)
     drops: list = field(default_factory=list)
     breaks: list = field(default_factory=list)  # quiet dips / pre-drop cutouts
+    buildups: list = field(default_factory=list)  # rising spans preceding drops/peaks
+    endings: list = field(default_factory=list)  # hard stops and clean phrase endings
     accents: list = field(default_factory=list)  # every attack with its tier
     source: str = ""
 
@@ -197,6 +199,26 @@ def _form(m: Music) -> None:
             hit = len(protos) - 1
         sc["label"] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[hit % 26]
         sc["energy"] = _energy(top, sc["level"])
+        # Per-section beat trust: measure how strongly attacks in this section adhere to the beat grid
+        # AND confirm real percussive transient flux exists (pure ambient pads normalize FFT ripples).
+        sec_env_mask = (ft >= sc["t"]) & (ft < sc["end"])
+        sec_flux_q98 = float(np.quantile(on.env[sec_env_mask], 0.98)) if sec_env_mask.any() else 0.0
+        percussive = sec_flux_q98 >= 2.5
+        sec_mask = (on.times >= sc["t"]) & (on.times < sc["end"]) & (on.strength >= 0.15)
+        sec_times = on.times[sec_mask]
+        if len(sec_times) > 0:
+            on_grid_cnt = sum(1 for t in sec_times if g.grid_label(float(t)) in ("bar", "beat", "8th", "16th"))
+            on_grid_ratio = on_grid_cnt / len(sec_times)
+        else:
+            on_grid_ratio = 0.0
+        if not percussive:
+            on_grid_ratio = min(on_grid_ratio, 0.25)
+        sc["beat_confidence"] = round(float(on_grid_ratio), 2)
+        sc["mode"] = (
+            "phrase_flow"
+            if (not percussive) or sc["hits_per_bar"] < 2.0 or sc["energy"] in ("low", "silent") or (on_grid_ratio < 0.45 and sc["hits_per_bar"] < 4.0)
+            else "beat_cut"
+        )
     m.sections = secs
 
     # drops: the level and the bass jump up on a bar line after quieter bars, and stay up
@@ -252,6 +274,73 @@ def _form(m: Music) -> None:
                     })
     breaks.sort(key=lambda b: b["t"])
     m.breaks = breaks
+
+    # build-ups: 2-4 bar rising spans immediately preceding a drop or peak section
+    peak_starts = {sc["from_bar"] for sc in secs if sc["energy"] == "peak"}
+    target_bars = drop_bars | peak_starts
+    buildups = []
+    used_buildup_bars: set[int] = set()
+    for ti in range(2, len(bars)):
+        if bars[ti]["bar"] not in target_bars:
+            continue
+        for span_len in (4, 3, 2):
+            s_idx = ti - span_len
+            if s_idx < 0:
+                continue
+            if any(bars[k]["bar"] in used_buildup_bars for k in range(s_idx, ti)):
+                continue
+            l_span = lev[s_idx:ti]
+            h_span = dens[s_idx:ti]
+            if l_span[-1] < l_span[0] - 0.5 or (len(l_span) > 1 and l_span[-1] < float(np.max(l_span[:-1])) - 1.5 and h_span[-1] <= h_span[0]):
+                continue
+            l_mono = bool(all(b >= a - 0.3 for a, b in zip(l_span, l_span[1:])) and (l_span[-1] - l_span[0] >= 1.5))
+            l_rise = bool(l_span[-1] - l_span[0] >= 2.5)
+            h_mono = bool(all(b >= a for a, b in zip(h_span, h_span[1:])) and h_span[-1] >= max(h_span[0] * 1.5, h_span[0] + 2))
+            h_rise = bool(h_span[0] > 0 and h_span[-1] >= h_span[0] * 1.5 and l_span[-1] >= l_span[0])
+            if l_mono or l_rise or h_mono or h_rise:
+                for k in range(s_idx, ti):
+                    used_buildup_bars.add(bars[k]["bar"])
+                buildups.append({
+                    "from_bar": bars[s_idx]["bar"],
+                    "to_bar": bars[ti - 1]["bar"],
+                    "bars": span_len,
+                    "t": bars[s_idx]["t"],
+                    "end": round(float(bars[ti - 1]["t"] + bar_len), 4),
+                    "before_drop": bars[ti]["bar"] in drop_bars,
+                })
+                break
+    buildups.sort(key=lambda b: b["t"])
+    m.buildups = buildups
+
+    # natural endings / hard stops
+    endings_map: dict[int, dict] = {}
+    for idx_b, t_bl in enumerate(lines):
+        bar_num = idx_b + 1
+        t_bar = float(t_bl)
+        down_hit = bool(((np.abs(on.times - t_bar) <= 0.06) & (on.strength >= 0.25)).any())
+        if not down_hit:
+            continue
+        pre_sel = (ft >= t_bar - g.beat * 2.0) & (ft < t_bar - 0.04)
+        hit_sel = (ft >= t_bar - 0.02) & (ft < t_bar + 0.15)
+        tail_sel = (ft >= t_bar + g.beat * 1.5) & (ft < min(m.duration, t_bar + bar_len))
+        if tail_sel.any() and (hit_sel.any() or pre_sel.any()):
+            ref_db = max(
+                _db(p[hit_sel].mean()) if hit_sel.any() else -99.0,
+                _db(p[pre_sel].mean()) if pre_sel.any() else -99.0,
+            )
+            tail_db = _db(p[tail_sel].mean())
+            later_hits = bool(((on.times > t_bar + 0.15) & (on.times < t_bar + bar_len - 0.05) & (on.strength >= 0.25)).any())
+            if ref_db - tail_db >= 10.0 and not later_hits:
+                endings_map[bar_num] = {"bar": bar_num, "t": round(t_bar, 4), "kind": "hard_stop"}
+    for sc in secs:
+        if sc["energy"] not in ("high", "peak") or sc["bars"] < 2:
+            continue
+        end_bar = sc["from_bar"] + sc["bars"] - 1
+        if end_bar <= len(lines) and end_bar not in endings_map:
+            t_end_bar = float(lines[end_bar - 1])
+            if bool(((np.abs(on.times - t_end_bar) <= 0.06) & (on.strength >= 0.2)).any()):
+                endings_map[end_bar] = {"bar": end_bar, "t": round(t_end_bar, 4), "kind": "phrase_end"}
+    m.endings = [endings_map[k] for k in sorted(endings_map)]
 
 
 
@@ -315,8 +404,9 @@ def _tiers(m: Music) -> None:
 
 # ---------------------------------------------------------------- brief (AI compact summary)
 
-def build_brief(m: Music, fps: float | None = None, pace: str | None = None, clips: int | None = None) -> dict:
-    """One compact dictionary combining tempo, form, drops, breaks, structural hits and
+def build_brief(m: Music, fps: float | None = None, pace: str | None = None, clips: int | None = None,
+                arc: bool = False, speech=None, lead_ms: float = 0.0, style=None) -> dict:
+    """One compact dictionary combining tempo, form, drops, breaks, buildups, endings, structural hits and
     (optionally) a suggested cue skeleton, so an AI does not have to juggle three JSON files."""
     g = m.grid
     warnings = []
@@ -325,6 +415,8 @@ def build_brief(m: Music, fps: float | None = None, pace: str | None = None, cli
     else:
         if not g.steady:
             warnings.append("tempo_moves")
+        if getattr(g, "tempo_shift", False):
+            warnings.append("tempo_shift")
         if g.downbeat_confidence < 0.2:
             warnings.append("low_bar_line_confidence")
         if g.half_hint:
@@ -356,6 +448,21 @@ def build_brief(m: Music, fps: float | None = None, pace: str | None = None, cli
             row["end_frame"] = _f(b["end"])
         breaks.append(row)
 
+    buildups = []
+    for bu in getattr(m, "buildups", []):
+        row = dict(bu)
+        if fps:
+            row["frame"] = _f(bu["t"])
+            row["end_frame"] = _f(bu["end"])
+        buildups.append(row)
+
+    endings = []
+    for ed in getattr(m, "endings", []):
+        row = dict(ed)
+        if fps:
+            row["frame"] = _f(ed["t"])
+        endings.append(row)
+
     tier1 = []
     for a in m.accents:
         if a["tier"] == 1:
@@ -380,6 +487,7 @@ def build_brief(m: Music, fps: float | None = None, pace: str | None = None, cli
         "tempo": None if g is None else {
             "bpm": round(g.bpm, 4),
             "steady": g.steady,
+            "tempo_shift": bool(getattr(g, "tempo_shift", False)),
             "meter": g.meter,
             "beat_seconds": round(g.beat, 6),
             "bar_seconds": round(g.beat * g.meter, 6),
@@ -395,13 +503,18 @@ def build_brief(m: Music, fps: float | None = None, pace: str | None = None, cli
         "sections": sections,
         "drops": drops,
         "breaks": breaks,
+        "buildups": buildups,
+        "endings": endings,
         "tier1": tier1,
         "tier2_count": len(tier2),
     }
-    if pace or clips:
+    if pace or clips or arc or style is not None:
         from . import plan as plan_mod
 
-        out["suggested_plan"] = plan_mod.suggest_plan(m, fps=fps, pace=pace or "medium", clips=clips)
+        out["suggested_plan"] = plan_mod.suggest_plan(
+            m, fps=fps, pace=pace or "medium", clips=clips,
+            arc=arc, speech=speech, lead_ms=lead_ms, style=style,
+        )
     return out
 
 
@@ -430,9 +543,10 @@ def format_brief(b: dict) -> str:
         lines.append(tr("form (sections):", "段落结构："))
         for s in b["sections"]:
             fr = f" f{s['frame']}-f{s['end_frame']}" if fps else ""
+            mode_tag = " [phrase_flow]" if s.get("mode") == "phrase_flow" else ""
             lines.append(tr(
-                f"  {s['label']}  bars {s['from_bar']:>2}-{s['from_bar'] + s['bars'] - 1:<2}  {s['t']:7.3f}-{s['end']:7.3f}s{fr}  {en[s['energy']]:<6} {s['level']:5.1f}dB  {s['hits_per_bar']:.0f} hits/bar",
-                f"  {s['label']}  第 {s['from_bar']:>2}-{s['from_bar'] + s['bars'] - 1:<2} 小节  {s['t']:7.3f}-{s['end']:7.3f} 秒{fr}  {en[s['energy']]:<4} {s['level']:5.1f}dB  每小节 {s['hits_per_bar']:.0f} 个起音",
+                f"  {s['label']}  bars {s['from_bar']:>2}-{s['from_bar'] + s['bars'] - 1:<2}  {s['t']:7.3f}-{s['end']:7.3f}s{fr}  {en[s['energy']]:<6} {s['level']:5.1f}dB  {s['hits_per_bar']:.0f} hits/bar{mode_tag}",
+                f"  {s['label']}  第 {s['from_bar']:>2}-{s['from_bar'] + s['bars'] - 1:<2} 小节  {s['t']:7.3f}-{s['end']:7.3f} 秒{fr}  {en[s['energy']]:<4} {s['level']:5.1f}dB  每小节 {s['hits_per_bar']:.0f} 个起音{mode_tag}",
             ))
 
     if b["drops"]:
@@ -445,6 +559,16 @@ def format_brief(b: dict) -> str:
             f"bar {x['from_bar']} {x['t']:.3f}-{x['end']:.3f}s (-{x['drop_db']:.0f}dB"
             + (tr(", before drop", "，高潮前留白") if x.get("before_drop") else "") + ")"
             for x in b["breaks"]
+        ))
+    if b.get("buildups"):
+        lines.append(tr("build-ups: ", "情绪爬坡段：") + ", ".join(
+            f"bars {x['from_bar']}-{x['to_bar']} {x['t']:.3f}-{x['end']:.3f}s"
+            + (tr(" (before drop)", "（高潮前）") if x.get("before_drop") else "")
+            for x in b["buildups"]
+        ))
+    if b.get("endings"):
+        lines.append(tr("natural endings: ", "自然收尾点：") + ", ".join(
+            f"bar {x['bar']} {x['t']:.3f}s ({x['kind']})" for x in b["endings"]
         ))
     if b["tier1"]:
         lines.append("")

@@ -20,16 +20,20 @@
 ## Skill Entry Points
 
 - `skills/kadian/SKILL.md`: Main autonomous beat-sync workflow & rules
-- `skills/kadian/references/code-video.md`: `kadian assemble` shotlist schema + Remotion code guide
-- `skills/kadian/references/plan-format.md`: `plan.json` / CSV schema
-- `skills/kadian/references/rules.md`: Timing, A/V sync, and generated-music rules
+- `skills/kadian/references/code-video.md`: `kadian assemble` shotlist schema + Remotion & HyperFrames (HTML+GSAP) guides
+- `skills/kadian/references/plan-format.md`: `plan.json` / CSV schema (`lead_ms`, perceptual & speech checks)
+- `skills/kadian/references/rules.md`: Timing, A/V sync, `phrase_flow`/`beat_cut`, speech pauses, and SFX alignment rules
+- `kadian mcp`: Zero-dependency stdio JSON-RPC 2.0 MCP server exposing 17 beat-sync tools
 
 ## Core Autonomous Loop
 
-1. `kadian brief MUSIC --fps 30 --json brief.json` — tempo, warnings, sections, drops, breaks/cutouts, tier-1 anchors
-2. `kadian conform MUSIC --duration SEC --out soundtrack.wav` — whole-bar splicing with pre-downbeat crossfade & grid verify
-3. `kadian clip CLIP --fps 30` — scan source clips for active range, hidden internal cuts, action peaks
-4. `kadian plan soundtrack.wav --check plan.json --fps 30 --strict` — 0.5s pre-render plan check (or `--pace`/`--clips` draft, `--snap` repair)
-5. `kadian assemble shots.json --music soundtrack.wav --out out.mp4 --plan-out plan.json` — frame-accurate footage/image montage (or Remotion/code render)
-6. `kadian check out.mp4 --plan plan.json --music soundtrack.wav --strict --sheets diag --json check.json` — strict audit + diagnostic PNG strips; loop until exit code 0
-7. Optional review: `kadian preview out.mp4 --out preview.mp4` (1s click-track MP4) or `kadian map ... --serve` (interactive beat-map workbench)
+1. `kadian style ref.mp4 --out style.json` (optional) — extract editorial pacing arc, median shot length, and flash ratio from a reference edit
+2. `kadian trim-silence talk.wav --out talk_tight.wav --speech subs.json --speech-out subs_tight.json` (optional) — strip dead air and remap transcript timestamps
+3. `kadian brief MUSIC --fps 30 --arc --style style.json --json brief.json` — tempo, `tempo_shift`, `beat_cut`/`phrase_flow` modes, buildups, drops, breaks, endings & anchors
+4. `kadian conform MUSIC --duration SEC --window best --out soundtrack.wav` — whole-bar splicing sliding to best drop+ending window with grid verify
+5. `kadian scan footage/ --aspect 9:16 --sheet sheet.png --match soundtrack.wav --transitions --out shots.json --fx` (or `kadian clip CLIP`) — saliency focus boxes, lookalike avoidance, wobble-safe bounds, auto-match
+6. `kadian plan soundtrack.wav --check plan.json --fps 30 --perceptual --speech subs.srt --strict` — pre-check with ITU-R BT.1359 thresholds & pause safety (`--snap` to repair, `--style` for pacing transfer)
+7. `kadian captions subs.json --music soundtrack.wav --style bold --out caps.ass` (optional) — vertical-safe (`MarginV >= 20%`), beat-snapped dynamic subtitles
+8. `kadian assemble shots.json --music soundtrack.wav --voiceover vo.wav --auto-balance --target-lufs -14 --captions caps.ass --out out.mp4 --plan-out plan.json` — `--draft` (640p), camera motion, zero-drift `xfade`, smart `crop`/`focus`, `builtin:*` SFX, LUFS & ducking
+9. `kadian check out.mp4 --plan plan.json --music soundtrack.wav --perceptual --speech subs.srt --strict --sheets diag --json check.json` — audit (`kadian repair shots.json --check check.json --render out.mp4 --draft` to auto-fix splits/hierarchy)
+10. `kadian export --format otio|fcpxml|premiere|edl|jianying --shots shots.json --music soundtrack.wav --captions caps.srt --out timeline` — export NLE timelines preserving speed, audio J/L cuts, materialized `builtin:*` SFX & subtitles (or `preview` / `map --serve`)

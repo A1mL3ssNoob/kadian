@@ -222,10 +222,12 @@ def video_features(path, width: int = 96, fps: float | None = None, blocks: tupl
     try:
         _ffmpeg_to_file(cmd, tmp.name)
         size = w * h * 3
-        diff, local, luma, hist_diff = [], [], [], []
+        diff, local, luma, hist_diff, rgb_mean, focus_xy = [], [], [], [], [], []
         prev = None
         prev_h = None
         n_pix = float(w * h)
+        xs = np.linspace(0.5 / w, 1.0 - 0.5 / w, w, dtype=np.float32)[None, :]
+        ys = np.linspace(0.5 / h, 1.0 - 0.5 / h, h, dtype=np.float32)[:, None]
         with open(tmp.name, "rb") as raw:
             while True:
                 buf = raw.read(size * 64)
@@ -236,26 +238,47 @@ def video_features(path, width: int = 96, fps: float | None = None, blocks: tupl
                 frames = np.frombuffer(buf, np.uint8).reshape(-1, h, w, 3)
                 for f_u8 in frames:
                     f = f_u8.astype(np.float32)
-                    luma.append(float((0.299 * f[:, :, 0] + 0.587 * f[:, :, 1] + 0.114 * f[:, :, 2]).mean()))
+                    rgb_mean.append(f.mean(axis=(0, 1)).tolist())
+                    gray = 0.299 * f[:, :, 0] + 0.587 * f[:, :, 1] + 0.114 * f[:, :, 2]
+                    luma.append(float(gray.mean()))
                     # 16-bin per-channel RGB histogram (48 bins total)
                     q = (f_u8 >> 4).reshape(-1, 3)
                     cur_h = np.concatenate([np.bincount(q[:, c], minlength=16) for c in range(3)]).astype(np.float32) / (3.0 * n_pix)
+                    gx = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
+                    gy = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
+                    grad = gx + gy
                     if prev is None:
                         diff.append(0.0)
                         local.append(0.0)
                         hist_diff.append(0.0)
+                        sal = grad
                     else:
                         d = np.abs(f - prev).mean(axis=2)
                         diff.append(float(d.mean()))
                         local.append(float(d.reshape(rows, h // rows, cols, w // cols).mean(axis=(1, 3)).max()))
                         hist_diff.append(float(np.abs(cur_h - prev_h).sum() * 50.0))  # 0..100
+                        sal = (0.65 * d + 0.35 * grad) if float(d.mean()) > 0.8 else grad
+                    if h > 2 and w > 2:
+                        sal[0, :] = 0.0
+                        sal[-1, :] = 0.0
+                        sal[:, 0] = 0.0
+                        sal[:, -1] = 0.0
+                    w_map = sal * sal
+                    tot = float(w_map.sum())
+                    if tot > 1e-3:
+                        cx = float((w_map * xs).sum() / tot)
+                        cy = float((w_map * ys).sum() / tot)
+                    else:
+                        cx, cy = 0.5, 0.5
+                    focus_xy.append((cx, cy))
                     prev = f
                     prev_h = cur_h
     finally:
         Path(tmp.name).unlink(missing_ok=True)
     return {"fps": float(rate), "n": len(diff), "duration": len(diff) / float(rate), "width": v["width"], "height": v["height"],
             "variable_rate": v["variable"], "diff": np.array(diff), "local": np.array(local), "luma": np.array(luma),
-            "hist_diff": np.array(hist_diff)}
+            "hist_diff": np.array(hist_diff), "rgb_mean": np.array(rgb_mean, dtype=np.float32),
+            "focus_xy": np.array(focus_xy, dtype=np.float32)}
 
 
 def grab_frames(path, frames: list[int], fps: float, width: int = 240) -> list[np.ndarray]:

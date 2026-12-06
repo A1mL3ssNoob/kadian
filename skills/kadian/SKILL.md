@@ -25,85 +25,105 @@ Output is English or Chinese (`--lang en|zh`, or `KADIAN_LANG`). Every command a
 Start with a single compact musical map before designing anything:
 
 ```bash
-kadian brief music.wav --fps 30 --json brief.json
+kadian brief music.wav --fps 30 --arc --json brief.json
+# Optional: extract editorial pacing/FX template from a reference edit first:
+kadian style ref_edit.mp4 --out style.json
+kadian brief music.wav --fps 30 --arc --style style.json --json brief.json
 ```
 
-This reports tempo (to 0.001 BPM), stability, warnings (`tempo_moves`, `low_bar_line_confidence`, `maybe_half_tempo`), bar-by-bar sections, drops, **breaks / pre-drop cutouts**, and tier-1 structural anchors. Need the full beat grid or every attack? Run `kadian beats music.wav --fps 30 --json beats.json` or `kadian hits music.wav --tier 2 --fps 30 --json hits.json` (pass `--stems DIR` if you separated stems with `kadian stems`).
+This reports tempo (to 0.001 BPM), stability & `tempo_shift`, warnings (`tempo_moves`, `low_bar_line_confidence`, `maybe_half_tempo`), bar-by-bar sections with `beat_confidence` and **`mode` (`beat_cut` vs `phrase_flow`)**, **buildups**, **drops**, **breaks / pre-drop cutouts**, **natural endings (`hard_stop` / `phrase_end`)**, and tier-1 structural anchors. Need the full beat grid or every attack? Run `kadian beats music.wav --fps 30 --json beats.json` or `kadian hits music.wav --tier 2 --fps 30 --json hits.json` (pass `--stems DIR` if you separated stems with `kadian stems`). You can also pass `--speech subs.srt --lead-frames 1 --plan-out plan.json` right from `brief`.
 
 ### 2. Conform music to target duration (`conform`)
 AI-generated music almost never matches your target video length. **Never hand-write `ffmpeg acrossfade` chains** (they eat fade duration and shift every downstream beat). Cut strictly by whole bars with pre-downbeat equal-power crossfades and automatic grid re-verification:
 
 ```bash
-kadian conform music.wav --duration 20 --out soundtrack.wav          # auto-pick whole bars keeping intro & drop
-kadian conform music.wav --bars "1-4,7-12" --out soundtrack.wav      # or explicit bar ranges
+kadian conform music.wav --duration 20 --window best --out soundtrack.wav   # slide to strongest drop+ending window
+kadian conform music.wav --bars "1-4,7-12" --out soundtrack.wav             # or explicit bar ranges
 ```
 
 Always confirm `post-splice check: ... -> grid OK`, then measure `soundtrack.wav` for all downstream planning.
 
-### 3. Scan source clips if editing footage / AI-generated clips (`clip`)
-Before cutting live footage or AI-generated video clips (Veo, Kling, Seedance, etc.), scan each clip:
+### 3. Scan source footage / media (`scan` & `clip`)
+Before cutting live footage or AI-generated clips (Veo, Kling, Seedance, etc.), either scan a single clip (`kadian clip clip1.mp4 --fps 30 --json clip1.json`) or batch-scan a whole media directory:
 
 ```bash
-kadian clip clip1.mp4 --fps 30 --json clip1.json
+kadian scan footage/ --fps 30 --aspect 9:16 --sheet contact_sheet.png --match soundtrack.wav --transitions --out shots.json --fx
 ```
 
-Use `active` bounds to skip dead static/black head frames, avoid crossing `internal_cuts` (common hidden cuts inside AI clips), and pick `action_peaks` (`align_source_t`) when you want an in-clip movement (jump, turn, punch) to land directly on a beat.
+- `safe_active` trims AI head/tail wobble frames beyond black borders (`active`).
+- `scan --sheet` renders a single labeled highlight PNG so vision models can see every segment with motion energy & dominant hex color; passing `--aspect 9:16` overlays cyan saliency-centered crop boxes (`focus_xy`) so you see exactly what vertical crops keep.
+- `--match` pairs segment energy to section intensity (`beat_cut` vs `phrase_flow`), avoids lookalike back-to-back jump cuts, optionally transfers `--style style.json`, and sets `crop: "auto"` / `motion` / `transition` when requested.
 
 ### 4. Draft and pre-check the plan BEFORE rendering (`plan`)
-Build `plan.json` exclusively from real measured hits (never BPM arithmetic). You can draft a cue skeleton first and edit it to fit your script:
+Build `plan.json` exclusively from real measured hits (never BPM arithmetic):
 
 ```bash
-kadian plan soundtrack.wav --fps 30 --pace medium --out plan.json    # or --clips 10
+kadian plan soundtrack.wav --fps 30 --pace medium --arc --style style.json --speech subs.srt --lead-frames 1 --out plan.json
 ```
 
-Then validate `plan.json` in 0.5 seconds **before spending minutes rendering**:
+Validate `plan.json` in 0.5 seconds **before spending minutes rendering**:
 
 ```bash
-kadian plan soundtrack.wav --check plan.json --fps 30 --strict
-# Or auto-snap minor timing slips onto real hits:
-kadian plan soundtrack.wav --check plan.json --fps 30 --snap plan.json
+kadian plan soundtrack.wav --check plan.json --fps 30 --perceptual --speech subs.srt --strict
+# Or auto-snap minor timing slips / mid-word speech cuts onto pause hits:
+kadian plan soundtrack.wav --check plan.json --fps 30 --speech subs.srt --snap plan.json
 ```
 
 Only start rendering once `plan --check --strict` passes (or every remaining warning is intentional). Full format: [plan-format.md](references/plan-format.md).
 
-### 5. Build the video
-- **Footage / AI clips / image montage**: write a `shots.json` shotlist and let `kadian assemble` produce a frame-accurate CFR MP4 + exact matching `plan.json` in one shot (see [code-video.md](references/code-video.md#montage-assembly-with-kadian-assemble)):
+### 5. Build captions, clean narration, and assemble (`trim-silence`, `captions`, `assemble`, Remotion)
+- **Narration & dynamic captions (optional)**:
+  - Strip dead-air pauses and remap word timestamps: `kadian trim-silence vo_raw.wav --out vo.wav --speech vo.json --speech-out vo_trimmed.json`
+  - Build vertical-safe, beat-snapped short captions (`.ass` or `.srt`): `kadian captions vo_trimmed.json --music soundtrack.wav --style bold --out caps.ass` (`bold` active-word highlight, `karaoke` `\kf` sweep, `minimal`)
+- **Footage / AI clips / image montage**: enrich `shots.json` (`fx`: `flash`/`flash_black`/`punch`/`whip`, still/clip `motion`: `zoom_in`/`zoom_out`/`pan_left`/`pan_right`, zero-drift `transition`: `dissolve`/`fadeblack`/`fadewhite`/`wipeleft`/`wiperight`/`slideleft`/`zoomin`, smart framing `crop`/`focus`, `speed`/`speed_ramp`, `keep_audio`/`j_cut_ms`/`l_cut_ms`, zero-config built-in `builtin:riser|whoosh|sub_drop|hit|tick` SFX or external WAVs, `--target-lufs -14`, `--auto-balance`, `--captions`, `--draft` for fast 640p previews):
   ```bash
-  kadian assemble shots.json --music soundtrack.wav --fps 30 --out out.mp4 --plan-out plan.json
+  # Fast 640p draft iteration:
+  kadian assemble shots.json --music soundtrack.wav --draft --out draft.mp4 --plan-out plan.json
+  # Final broadcast-loudness master with captions:
+  kadian assemble shots.json --music soundtrack.wav --voiceover vo.wav --auto-balance --target-lufs -14 --captions caps.ass --out out.mp4 --plan-out plan.json
   ```
-- **Motion graphics / UI / lyric video (Remotion, HTML, scripts)**: load `beats.json` / `plan.json` directly into code, round once (`Math.round(seconds * fps)`), and put the biggest visual change *on* the beat frame (ease out *after* it). See [code-video.md](references/code-video.md).
+- **Motion graphics / UI / lyric video (Remotion or HyperFrames HTML+GSAP)**: load `beats.json` / `plan.json` directly into code, round once (`Math.round(seconds * fps)`), and put the biggest visual change *on* the beat frame (ease out *after* it). See [code-video.md](references/code-video.md).
 
-### 6. Audit the render and self-repair until clean (`check --strict --sheets`)
+### 6. Audit, repair, and re-verify until clean (`check` & `repair`)
 Always verify the rendered file with its own muxed sound:
 
 ```bash
-kadian check out.mp4 --plan plan.json --music soundtrack.wav --strict --sheets diag --json check.json
+kadian check out.mp4 --plan plan.json --music soundtrack.wav --perceptual --speech subs.srt --strict --sheets diag --json check.json
 ```
 
 - Every problem in `check.json` carries a machine-actionable `fix` (`action`, `target_frame`, `delta_frames`, `target_t`).
-- `--strict` exits `1` on **any** defect: A/V sync offset (>= 35 ms), cut off by >= 1 frame, ease-in animation peaking early, off-beat moment, heavy moment on a light hit, missed drop/section start, unplanned off-beat jump, too-short crowded cuts (< 250 ms), hierarchy inversion (drop weaker than ordinary cuts), or monotonous mechanical beat-pulsing.
-- **Inspect the diagnostic PNG strips in `diag/`** with your vision tool (gold border = target beat frame `B`, red border = actual peak frame `P`) to catch visual defects numbers cannot see (overlapping transition flicker, unreadable text, awkward framing).
-- Fix all issues, re-render, and re-run `kadian check --strict` until it passes cleanly.
+- For `shots.json` or `plan.json` edits, run deterministic auto-repair + re-render in one command (upgrades `flat_hierarchy` drops with `fx="flash"` and splits long shots across `missed` tier-1 hits; add `--draft` for fast verification):
+  ```bash
+  kadian repair shots.json --check check.json --out shots.repaired.json --render out.mp4 --plan-out plan.json
+  ```
+- `--perceptual` evaluates ITU-R BT.1359 asymmetric thresholds (`-25 ms` early / `+50 ms` late ok); `--speech` flags cuts inside spoken words (`speech_cut`).
+- Inspect diagnostic PNG strips in `diag/` with your vision tool (gold border = target beat frame `B`, red border = actual peak frame `P`).
 
-### 7. Deliver
-Deliver `out.mp4` directly to the user.
-- If the user wants a quick 10-second ear-check without launching a server, generate a lossless-video click-track copy: `kadian preview out.mp4 --out preview_clicks.mp4`.
-- Only build an interactive beat map (`kadian map ...` + `kadian serve`) if the user explicitly asks to inspect tracks, solo stems, or place frame marks in a browser.
+### 7. Deliver or export to NLE / MCP
+Deliver `out.mp4` directly, or export editable beat-marked timelines (preserving speed retiming, `keep_audio` J/L-cuts, materialized `builtin:*` SFX WAVs, and subtitle tracks):
+```bash
+kadian export --format otio --shots shots.json --music soundtrack.wav --captions caps.srt --out timeline.otio
+# Supported --format values: otio | fcpxml | premiere | edl | jianying
+```
+- Quick 10-second ear-check without a browser: `kadian preview out.mp4 --out preview_clicks.mp4`.
+- Browser inspection: `kadian map ... --serve` + `kadian serve`.
+- Stdio MCP server mode (17 tools): `kadian mcp`.
 
 ## Rules that make an edit feel on the beat
 
 Details and evidence: [rules.md](references/rules.md).
 
-- **Change ON the beat frame, ease out AFTER it.** An element that eases in and stops on the beat peaks 5–15 frames early and feels late and soft. Cut, appear, flash, or pass edge-on exactly on frame `f`; settle afterward.
-- **Real events carry the beat, not decoration.** Use scene cuts, camera whips, reveals, lighting shifts, or words appearing — never repetitive card-bouncing or screen pulsing on every beat (`check` flags this as `monotonous`).
-- **One continuous motion per transition.** Flip a single card edge-on on the beat rather than snapping two overlapping hinges.
-- **Respect the musical hierarchy.** Save your largest visual jump (scene change, drop reveal, title hit) for tier-1 structural hits (drops, section starts). Use breaks / pre-drop cutouts as deliberate visual breathing room so the drop hits harder (`check` flags weak drops as `flat_hierarchy`).
-- **Stay readable.** Give text or UI at least half a beat (usually 1–2 beats); avoid rapid cuts under 250 ms unless they are deliberate `kind="tick"` flurries (`check` flags this as `crowded`).
-- **Cut on real attacks, not empty grid lines.** Follow kicks (`low`) and snares (`mid`) for primary cuts; reserve hi-hats (`high`, tier 3) for rapid flurries.
-- **Sound slightly after picture is okay; sound ahead of picture is not.** Detection thresholds are ~45 ms sound-early vs ~125 ms sound-late (ITU-R BT.1359). `check` enforces <= 35 ms both per-moment and for overall muxed A/V sync (`av_offset`).
+- **Change ON the beat frame, ease out AFTER it.** An element that eases in and stops on the beat peaks 5–15 frames early and feels late and soft.
+- **Respect `mode` (`beat_cut` vs `phrase_flow`).** Hard-cut drum-driven sections; let ambient/drumless `phrase_flow` sections breathe over whole phrases or subtle cross-cuts.
+- **Dynamic pacing arc (`--arc`) & `--style`.** Hold calmer openings and pre-drop cutouts/breaks to amplify drops and hit hard stops cleanly, or match a reference cut's phase density.
+- **Never cut inside a spoken word (`--speech`) or waste dead air.** Use `kadian trim-silence` before editing narration, land cuts in natural pauses or use `j_cut_ms`/`l_cut_ms`, and keep vertical captions above the bottom 20% UI overlay (`--safe-bottom-pct`).
+- **Zero-config anchor-aligned SFX & LUFS balance.** Use `builtin:riser` (`end`), `builtin:whoosh` (`peak`), `builtin:sub_drop`/`hit`/`tick` (`onset`), and normalize with `--auto-balance` + `--target-lufs -14`.
+- **Smart subject reframing & anti-jump-cut.** Never center-crop off-center subjects in `9:16` verticals (`focus`/`crop: "auto"`), and avoid placing visually similar shots back-to-back.
+- **Real events & hierarchy over filler decoration.** Save structural `weight >= 2` jumps for tier-1 drops/section starts (`check` flags weak drops as `flat_hierarchy` and repeated beat-bouncing as `monotonous`).
+- **Pre-cut visual lead & asymmetric tolerance.** Humans forgive sound arriving 1 frame after a visual cut much more than sound leading the picture (`--lead-frames 1`, `--perceptual`).
 
 ## Limits
 
-- Steady tracks use one straight grid; live/drifting tempo is tracked beat by beat and flagged (`tempo_moves`). Free-time rubato remains approximate.
+- Steady tracks use one straight grid; live/drifting tempo triggers `tempo_shift` and beat-by-beat tracking. Free-time rubato and drumless pads are marked `phrase_flow` for phrase-level cutting.
 - Double/half tempo ambiguities are flagged (`maybe_half_tempo`); override with `--bpm`.
 - Mix band labels (`low` / `mid` / `high`) are approximate when instruments overlap; pass `--stems DIR` (after `kadian stems`) for exact kick / snare / hat / bass / vocals roles.

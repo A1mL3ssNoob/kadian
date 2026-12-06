@@ -33,6 +33,7 @@ class Grid:
     downbeat_confidence: float = 0.0
     duration: float = 0.0
     half_hint: float | None = None  # set when every other beat is light: the beat may be this tempo
+    tempo_shift: bool = False  # True when consecutive 8s windows jump sharply
 
     @property
     def beat(self) -> float:
@@ -109,6 +110,7 @@ class Grid:
             "bar_seconds": round(self.beat * self.meter, 6),
             "meter": self.meter,
             "steady": self.steady,
+            "tempo_shift": self.tempo_shift,
             "first_beat": round(self.first_beat, 4),
             "first_bar_line": round(float(self.bar_lines[0]), 4) if len(self.bar_lines) else None,
             "downbeat_confidence": round(self.downbeat_confidence, 2),
@@ -341,6 +343,8 @@ def analyze(x: np.ndarray, sr: int, on: Onsets, bpm_hint: float | None = None, m
         drift.append(None if sel.sum() < 3 else round(float(np.median(r[sel]) * 1000), 1))
     vals = [d for d in drift if d is not None]
     spread = (max(vals) - min(vals)) if vals else 0.0
+    consec_jump = max((abs(b - a) for a, b in zip(vals, vals[1:])), default=0.0)
+    tempo_shift = len(vals) >= 2 and (consec_jump > 20.0 or spread > 25.0)
     steady = on_grid >= 0.5 and spread <= 15.0
 
     if steady:
@@ -361,7 +365,14 @@ def analyze(x: np.ndarray, sr: int, on: Onsets, bpm_hint: float | None = None, m
         if len(on.times):
             beats = beats[(beats >= on.times[0] - 0.05) & (beats <= on.times[-1] + 0.05)]
         if len(beats) >= 2:
-            bpm = 60.0 / float(np.median(np.diff(beats)))
+            ibis = np.diff(beats)
+            bpm = 60.0 / float(np.median(ibis))
+            if len(ibis) >= 6:
+                k3 = max(2, len(ibis) // 3)
+                bpm_a = 60.0 / float(np.median(ibis[:k3]))
+                bpm_b = 60.0 / float(np.median(ibis[-k3:]))
+                if min(bpm_a, bpm_b) > 0 and abs(bpm_b - bpm_a) / min(bpm_a, bpm_b) >= 0.05:
+                    tempo_shift = True
     if len(beats) < 2:
         return None
 
@@ -387,7 +398,7 @@ def analyze(x: np.ndarray, sr: int, on: Onsets, bpm_hint: float | None = None, m
     others = [(b, sc) for b, sc in cands if sc > 0.3 and abs(b - bpm) / bpm > 0.03]
     return Grid(bpm=float(bpm), meter=meter, steady=bool(steady), beats=np.asarray(beats, float), bar_offset=int(offset),
                 first_beat=float(beats[0]), resid_ms=resid, on_grid=on_grid, drift_ms=drift, candidates=others,
-                downbeat_confidence=conf, duration=duration, half_hint=half_hint)
+                downbeat_confidence=conf, duration=duration, half_hint=half_hint, tempo_shift=bool(tempo_shift))
 
 
 def _parity_strength(beats: np.ndarray, on: Onsets):

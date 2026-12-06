@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kadian"
-version = "0.1.0"
+version = "0.3.0"
 description = "Measure the beats in music and the frame-by-frame change in video, so edits land on the beat (卡点)."
 readme = "README.md"
 license = "MIT"
