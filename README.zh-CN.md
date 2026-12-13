@@ -224,7 +224,7 @@ kadian map demo/video.mp4 --plan demo/plan.json --music demo/music.wav --out dem
 | 命令 | 说明 |
 |---|---|
 | `kadian preview 视频 --out 输出` | 画面直拷贝（`-c:v copy`）+ 混入轻微节拍/小节/高潮提示音，快速 10 秒一耳验卡点 |
-| `kadian map 视频 … --out 目录` | 生成交互式卡点工作台（深浅主题、小节时钟、实时节拍器、±1.5s 循环、单轨独奏、问题筛选与打标） |
+| `kadian map 视频 … --out 目录` | 生成交互式卡点工作台（深浅主题、小节·拍读数、实时节拍器、±1.5s 循环、单轨独奏、问题筛选与打标） |
 | `kadian serve 目录` | 本地打开卡点工作台，页面标记实时存入 `目录/marks.json` |
 | `kadian stems 配乐 输出目录` | 用 Demucs 拆出鼓、贝斯、其他、人声 *(可选 `[stems]` 扩展)* |
 | `kadian demo 目录` | 生成故意埋了五个错误的小示例工程 |

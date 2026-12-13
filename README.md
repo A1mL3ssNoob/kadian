@@ -224,7 +224,7 @@ Add kadian to Claude Desktop, Cursor, or any MCP-compatible agent client:
 | Command | Purpose |
 |---|---|
 | `kadian preview VIDEO --out OUT` | Fast click-track MP4 (`-c:v copy` + subtle beat/bar/drop clicks) for a 10-second ear-check |
-| `kadian map VIDEO ... --out DIR` | Build the interactive beat-map workbench (light/dark themes, bar clock, live metronome, ±1.5s loop, solo stems, issue filter, marks) |
+| `kadian map VIDEO ... --out DIR` | Build the interactive beat-map workbench (light/dark themes, bar·beat readout, live metronome, ±1.5s loop, solo stems, issue filter, marks) |
 | `kadian serve DIR` | Serve a beat-map folder locally; marks save to `DIR/marks.json` |
 | `kadian stems MUSIC OUT` | Split audio into drums, bass, other, vocals with Demucs *(optional `[stems]` extra)* |
 | `kadian demo DIR` | Generate a synthetic example project with five planted timing mistakes |
