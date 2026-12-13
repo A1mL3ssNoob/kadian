@@ -44,6 +44,30 @@ def _run(cmd: list[str]) -> bytes:
     return p.stdout
 
 
+def aac_args(bitrate: str = "192k") -> list[str]:
+    """FFmpeg arguments for AAC audio, always encoded as stereo.
+
+    FFmpeg 9.1's native AAC encoder can loop forever on some mono input at 192k.
+    Stereo at the same bitrate never does, and stereo is what video players expect anyway.
+    """
+    return ["-c:a", "aac", "-ac", "2", "-b:a", bitrate]
+
+
+_FILTERS: set[str] | None = None
+
+
+def has_filter(name: str) -> bool:
+    """Whether this FFmpeg build has a filter. Homebrew's ffmpeg, for one, ships without libass (`ass`)."""
+    global _FILTERS
+    if _FILTERS is None:
+        out = _run([_tool("ffmpeg"), "-hide_banner", "-filters"]).decode("utf-8", "replace")
+        _FILTERS = {
+            parts[1] for parts in (line.split() for line in out.splitlines())
+            if len(parts) >= 3 and "->" in parts[2]
+        }
+    return name in _FILTERS
+
+
 class _StderrLog:
     """A normal file for a child's stderr.
 

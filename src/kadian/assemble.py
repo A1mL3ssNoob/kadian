@@ -447,6 +447,13 @@ def assemble(spec, out_path, music=None, music_offset: float | None = None, fps:
     cap_ass_path: Path | None = None
     tmp_ass_path: Path | None = None
     if raw_cap:
+        if not media.has_filter("ass"):
+            raise AssembleError(tr(
+                "Burning in captions needs an FFmpeg built with libass (the `ass` filter), and this one has none. "
+                "On macOS: `brew install ffmpeg-full`. Or leave captions out and add the .ass file in your editor.",
+                "烧录字幕需要带 libass（`ass` 滤镜）的 FFmpeg，当前这个没有。"
+                "macOS 可执行 `brew install ffmpeg-full`；或者不烧录，把 .ass 文件导入剪辑软件。",
+            ))
         cap_style = "bold"
         cap_color = "#FFD54F"
         cap_snap_ms = 60.0
@@ -648,9 +655,9 @@ def assemble(spec, out_path, music=None, music_offset: float | None = None, fps:
             cmd += ["-/filter_complex", sf.name]
         cmd += ["-map", "[vout]"]
         if a_input_idx is not None:
-            cmd += ["-map", f"{a_input_idx}:a", "-c:a", "aac", "-b:a", "192k"]
+            cmd += ["-map", f"{a_input_idx}:a", *media.aac_args("192k")]
         elif a_map:
-            cmd += ["-map", a_map, "-c:a", "aac", "-b:a", "192k"]
+            cmd += ["-map", a_map, *media.aac_args("192k")]
         preset = "ultrafast" if draft else "veryfast"
         crf = "28" if draft else "18"
         cmd += ["-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-c:v", "libx264",

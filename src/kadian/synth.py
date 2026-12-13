@@ -199,7 +199,7 @@ def render_video(path, fps, duration, scene_at, overlays=(), audio=None, size=(6
                 raw.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
         cmd = [media._tool("ffmpeg"), "-nostdin", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", str(raw_path)]
         if audio is not None:
-            cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+            cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a", *media.aac_args("192k"), "-shortest"]
         cmd += ["-filter_threads", "1", "-threads", "1", "-c:v", "libx264", "-x264-params", "threads=1:lookahead-threads=1",
                 "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-g", str(int(fps)), str(path)]
         err_file = media.stderr_file()
