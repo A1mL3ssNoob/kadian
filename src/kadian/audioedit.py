@@ -285,7 +285,7 @@ def conform(src, out_path, bars: str | None = None, duration: float | None = Non
         tmp.close()
         try:
             media.write_wav(tmp.name, y, SR)
-            media._run([media._tool("ffmpeg"), "-y", "-v", "error", "-i", tmp.name, "-c:a", "aac", "-b:a", "256k", str(out)])
+            media._run([media._tool("ffmpeg"), "-y", "-v", "error", "-i", tmp.name, *media.aac_args("256k"), str(out)])
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 
@@ -411,7 +411,7 @@ def make_preview(video, out_path, music=None, music_offset: float = 0.0, click_g
             media._tool("ffmpeg"), "-y", "-v", "error",
             "-i", str(video), "-i", tmp_wav.name,
             "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+            "-c:v", "copy", *media.aac_args("192k"), "-shortest",
             str(out),
         ])
     finally:
@@ -1052,7 +1052,7 @@ def trim_silence(src, out_path, thresh_db: float = -38.0, min_silence_ms: float 
         tmp.close()
         try:
             media.write_wav(tmp.name, out_y, SR)
-            media._run([media._tool("ffmpeg"), "-y", "-v", "error", "-i", tmp.name, "-c:a", "aac", "-b:a", "256k", str(out)])
+            media._run([media._tool("ffmpeg"), "-y", "-v", "error", "-i", tmp.name, *media.aac_args("256k"), str(out)])
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 

@@ -31,7 +31,7 @@ Install the kadian beat-sync CLI and Agent Skill from https://github.com/A1mL3ss
 ```
 
 <p align="center">
-  <img src="docs/beatmap.png" alt="kadian beat map workbench: music lanes, frame-by-frame picture change, planned moments and findings" width="100%">
+  <img src="docs/poster.png" alt="kadian: every cut on the beat, checked frame by frame. A 26-second edit audited against the beat, and the four steps: listen, cut, assemble, audit." width="100%">
 </p>
 
 ---
@@ -52,7 +52,7 @@ Cutting to music (*卡点*) is one of the hardest things for an AI making video:
 | **6. Self-Audit & Repair** | `kadian check --strict --perceptual --sheets` + `kadian repair --render` | Catches A/V offset, frame drift, early ease-in peaks, flat drops, missed hits, crowded cuts, mid-word cuts & deterministically patches/splits `shots.json` |
 | **7. Handoff / MCP** | `kadian export` / `kadian mcp` | Exports beat-marked OTIO, FCPXML, Premiere XML, EDL & JianYing drafts preserving speed, J/L audio, `builtin:*` SFX & subtitles; runs stdio MCP server (17 tools) |
 
-Optional review tools: `kadian preview` generates a 1-second lossless-video click-track MP4 for quick ear-checking; `kadian map` + `kadian serve` opens the interactive Material 3 beat-map workbench.
+Optional review tools: `kadian preview` generates a 1-second lossless-video click-track MP4 for quick ear-checking; `kadian map` + `kadian serve` opens the interactive beat-map workbench.
 
 ---
 
@@ -224,7 +224,7 @@ Add kadian to Claude Desktop, Cursor, or any MCP-compatible agent client:
 | Command | Purpose |
 |---|---|
 | `kadian preview VIDEO --out OUT` | Fast click-track MP4 (`-c:v copy` + subtle beat/bar/drop clicks) for a 10-second ear-check |
-| `kadian map VIDEO ... --out DIR` | Build interactive Material 3 beat-map workbench (dark/light themes, live metronome, ±1.5s loop, solo stems, issue filter, marks) |
+| `kadian map VIDEO ... --out DIR` | Build the interactive beat-map workbench (light/dark themes, bar·beat readout, live metronome, ±1.5s loop, solo stems, issue filter, marks) |
 | `kadian serve DIR` | Serve a beat-map folder locally; marks save to `DIR/marks.json` |
 | `kadian stems MUSIC OUT` | Split audio into drums, bass, other, vocals with Demucs *(optional `[stems]` extra)* |
 | `kadian demo DIR` | Generate a synthetic example project with five planted timing mistakes |

@@ -12,6 +12,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 import numpy as np
+import pytest
 
 from kadian import cli, export, mcp_server, media, repair, synth
 
@@ -84,6 +85,11 @@ def test_captions_chunking_beat_snap_safe_zone_and_burn_in(tmp_path):
     base_spec = {"fps": 30, "width": 160, "height": 90, "shots": [{"src": str(clip), "until": 2.0}]}
     from kadian import assemble as assemble_mod
     assemble_mod.assemble(base_spec, plain_mp4)
+    if not media.has_filter("ass"):
+        # e.g. Homebrew's ffmpeg: no libass, so burn-in must fail with a clear message.
+        with pytest.raises(assemble_mod.AssembleError, match="libass"):
+            assemble_mod.assemble(base_spec, cap_mp4, captions=str(sp_json))
+        return
     assemble_mod.assemble(base_spec, cap_mp4, captions=str(sp_json))
 
     f_p = media.grab_frames(plain_mp4, [42], 30.0)[0]
