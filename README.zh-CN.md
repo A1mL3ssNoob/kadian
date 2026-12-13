@@ -52,7 +52,7 @@
 | **6. 自检与自动修复** | `kadian check --strict --perceptual --sheets` + `kadian repair --render` | 拦住同步、差帧、缓入提前、层次拉平、漏重拍、劈句；`repair` 自动补 `flash`/拆切长镜头并重渲 |
 | **7. 交付 / MCP** | `kadian export` / `kadian mcp` | 导出完整保留变速/原声 J-L Cut/`builtin:*` 音效与字幕的 OTIO/FCPXML/Premiere/EDL/剪映工程；暴露 17 个工具的零依赖 MCP Server |
 
-人工快速验收同样省事：`kadian preview` 1 秒生成带节拍提示音的预览片（画面直拷贝）；`kadian map` + `kadian serve` 可打开交互式 Material 3 卡点工作台。
+人工快速验收同样省事：`kadian preview` 1 秒生成带节拍提示音的预览片（画面直拷贝）；`kadian map` + `kadian serve` 可打开交互式卡点工作台。
 
 ---
 
@@ -224,7 +224,7 @@ kadian map demo/video.mp4 --plan demo/plan.json --music demo/music.wav --out dem
 | 命令 | 说明 |
 |---|---|
 | `kadian preview 视频 --out 输出` | 画面直拷贝（`-c:v copy`）+ 混入轻微节拍/小节/高潮提示音，快速 10 秒一耳验卡点 |
-| `kadian map 视频 … --out 目录` | 生成交互式 Material 3 卡点工作台（深浅主题、实时节拍器、±1.5s 循环、单轨独奏、问题筛选与打标） |
+| `kadian map 视频 … --out 目录` | 生成交互式卡点工作台（深浅主题、小节时钟、实时节拍器、±1.5s 循环、单轨独奏、问题筛选与打标） |
 | `kadian serve 目录` | 本地打开卡点工作台，页面标记实时存入 `目录/marks.json` |
 | `kadian stems 配乐 输出目录` | 用 Demucs 拆出鼓、贝斯、其他、人声 *(可选 `[stems]` 扩展)* |
 | `kadian demo 目录` | 生成故意埋了五个错误的小示例工程 |
