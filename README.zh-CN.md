@@ -31,9 +31,7 @@
 ```
 
 <p align="center">
-  <img src="docs/beatmap.png" alt="kadian 卡点工作台：音乐各轨、画面逐帧变化、计划卡点与检查结果" width="100%">
-  <br>
-  <sub>截图中的画面：Wikimedia Commons 上的 CC0 风景照（Aleks Dahlberg 拍摄的 Aoraki Sunrise 等），按 <code>kadian demo</code> 的配乐剪辑。</sub>
+  <img src="docs/poster.zh-CN.png" alt="kadian：每一刀都卡在拍上，每一帧都查过。一段 26 秒剪辑的检查结果，以及听、剪、拼、查四个步骤。" width="100%">
 </p>
 
 ---

@@ -31,9 +31,7 @@ Install the kadian beat-sync CLI and Agent Skill from https://github.com/A1mL3ss
 ```
 
 <p align="center">
-  <img src="docs/beatmap.png" alt="kadian beat map workbench: music lanes, frame-by-frame picture change, planned moments and findings" width="100%">
-  <br>
-  <sub>Footage in the screenshot: CC0 landscape photos from Wikimedia Commons (Aoraki Sunrise by Aleks Dahlberg, and others), cut to the <code>kadian demo</code> track.</sub>
+  <img src="docs/poster.png" alt="kadian: every cut on the beat, checked frame by frame. A 26-second edit audited against the beat, and the four steps: listen, cut, assemble, audit." width="100%">
 </p>
 
 ---

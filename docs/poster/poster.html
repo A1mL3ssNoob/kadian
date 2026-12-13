@@ -1,0 +1,264 @@
+<!doctype html>
+<html>
+<head>
+<!-- README poster. Render: chrome --headless=new --force-device-scale-factor=2 --window-size=1200,1398
+     --allow-file-access-from-files --virtual-time-budget=8000 --screenshot=../poster.png "poster.html?lang=en"  (lang=zh for ../poster.zh-CN.png)
+     data.js is the beat map of `kadian demo`. -->
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@500&family=Noto+Sans+SC:wght@400;500;600;700&display=block" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F5F5F7; --card:#FFFFFF; --fg:#1D1D1F; --t2:#636368; --t3:#86868B; --t4:#C7C7CC;
+    --hair:rgba(0,0,0,.08); --ok:#248A3D; --loose:#B25000; --off:#D70015;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  p{text-wrap:pretty}
+  html,body{width:1200px;background:var(--bg);color:var(--fg)}
+  body{font-family:Inter,"Noto Sans SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+       font-feature-settings:"cv11","ss03";padding:76px 72px 56px}
+  body.zh{font-family:Inter,"Noto Sans SC",sans-serif}
+  .brand{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:600;letter-spacing:-.01em}
+  .brand img{width:34px;height:34px}
+  h1{margin-top:34px;font-size:76px;line-height:1.04;font-weight:700;letter-spacing:-.03em}
+  h1 span{display:block;color:var(--t3)}
+  .zh h1{font-size:72px;letter-spacing:-.01em;line-height:1.16}
+  .lede{margin-top:26px;max-width:820px;font-size:22px;line-height:1.5;color:var(--t2);letter-spacing:-.005em}
+  .zh .lede{font-size:21px;line-height:1.7;letter-spacing:0}
+
+  .card{margin-top:52px;background:var(--card);border-radius:28px;padding:30px 36px 0}
+  .chead{display:flex;justify-content:space-between;align-items:baseline}
+  .chead b{font-size:15px;font-weight:600}
+  .chead em{font-style:normal;color:var(--t3);font-size:15px;margin-left:10px;font-variant-numeric:tabular-nums}
+  .legend{display:flex;gap:20px;font-size:13px;color:var(--t2)}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
+  .legend .dia{width:8px;height:8px;border-radius:1px;transform:rotate(45deg);background:var(--fg)}
+  .legend .miss{width:8px;height:8px;border-radius:1px;transform:rotate(45deg);background:none;box-shadow:inset 0 0 0 1.6px var(--off)}
+  svg.tl{display:block;margin-top:14px}
+  .notes{display:grid;grid-template-columns:1fr 1fr;margin:8px -36px 0;border-top:1px solid var(--hair)}
+  .note{padding:24px 36px 28px}
+  .note+.note{border-left:1px solid var(--hair)}
+  .note .big{font-size:34px;font-weight:650;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+  .note .big small{font-size:17px;font-weight:600;letter-spacing:-.01em;margin-left:8px}
+  .note p{margin-top:8px;font-size:16px;line-height:1.5;color:var(--t2)}
+  .zh .note p{line-height:1.65}
+
+  .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:52px}
+  .step{border-top:1px solid rgba(0,0,0,.14);padding-top:20px}
+  .step svg{display:block;width:30px;height:30px}
+  .step h3{margin-top:16px;font-size:20px;font-weight:650;letter-spacing:-.015em}
+  .step p{margin-top:8px;font-size:15.5px;line-height:1.5;color:var(--t2)}
+  .zh .step p{line-height:1.65}
+  .step code{display:block;margin-top:14px;font:500 13.5px/1 "JetBrains Mono",ui-monospace,monospace;color:var(--fg)}
+
+  .foot{display:flex;justify-content:space-between;margin-top:46px;padding-top:20px;border-top:1px solid var(--hair);
+        font-size:14px;color:var(--t3)}
+  .foot b{font-weight:500;color:var(--t2)}
+</style>
+</head>
+<body>
+<div class="brand"><img src="../../assets/icon.svg" alt="">kadian</div>
+<h1 id="h1"></h1>
+<p class="lede" id="lede"></p>
+
+<div class="card">
+  <div class="chead">
+    <div><b id="ctitle"></b><em id="cmeta"></em></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <svg class="tl" id="tl" width="984" height="318" viewBox="0 0 984 318"></svg>
+  <div class="notes">
+    <div class="note"><div class="big" style="color:var(--off)">132 ms<small id="n1s"></small></div><p id="n1"></p></div>
+    <div class="note"><div class="big" style="color:var(--ok)">±13 ms<small id="n2s"></small></div><p id="n2"></p></div>
+  </div>
+</div>
+
+<div class="steps" id="steps"></div>
+<div class="foot"><span id="foot"></span><b>github.com/A1mL3ssNoob/kadian</b></div>
+
+<script src="data.js"></script>
+<script>
+const LANG = new URLSearchParams(location.search).get('lang') === 'zh' ? 'zh' : 'en';
+if (LANG === 'zh') document.body.classList.add('zh');
+document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en';
+
+const T = {
+  en: {
+    h1: 'Every cut on the beat.<span>Checked frame by frame.</span>',
+    lede: 'An open-source CLI and Agent Skill that lets AI agents hear the music, cut it on the bar, assemble frame-accurate montages, and audit every cut before delivery.',
+    ctitle: 'A 26-second edit, audited', cmeta: '118.4 BPM · 13 bars · 30 fps',
+    legend: ['On the beat', 'Loose', 'Off the beat', 'Big hit', 'Missed hit'],
+    sec: {Intro:'Intro', Verse:'Verse', Break:'Break', Drop:'Drop', Outro:'Outro', Silence:''},
+    cluster: '4 fast cuts',
+    n1s: '4 frames early',
+    n1: 'Bar 6 was cut on a guessed 120 BPM grid. The song measures 118.4 BPM, so by bar 6 the guess has drifted four frames.',
+    n2s: 'under half a frame',
+    n2: 'The fast cuts in the drop use measured beat times. All four land within 13 ms of the hit.',
+    steps: [
+      ['Listen', 'Measures tempo to 0.001 BPM and finds bars, drops, breaks and the big hits.', 'kadian brief'],
+      ['Cut', 'Splices music on whole bars, so the beat grid never breaks.', 'kadian conform'],
+      ['Assemble', 'Builds a frame-accurate montage from a shot list, with transitions and captions.', 'kadian assemble'],
+      ['Audit', 'Checks every cut against the beat and repairs the ones that are off.', 'kadian check'],
+    ],
+    foot: 'MIT licence · Python 3.9+ · NumPy and FFmpeg · Works with Claude Code, Codex, Cursor and Gemini CLI',
+  },
+  zh: {
+    h1: '每一刀，都卡在拍上。<span>每一帧，都查过。</span>',
+    lede: '开源命令行工具和 Agent Skill。让 AI 听懂音乐、按小节剪曲、逐帧拼出卡点视频，<br>交付前再逐个检查剪切点。',
+    ctitle: '一段 26 秒的剪辑，检查结果', cmeta: '118.4 BPM · 13 小节 · 30 fps',
+    legend: ['卡在拍上', '略有偏差', '没卡上', '重拍', '漏掉的重拍'],
+    sec: {Intro:'前奏', Verse:'主歌', Break:'间歇', Drop:'高潮', Outro:'尾段', Silence:''},
+    cluster: '4 个快切',
+    n1s: '早了 4 帧',
+    n1: '第 6 小节按估算的 120 BPM 下刀。歌曲实测 118.4 BPM，到第 6 小节已经差出 4 帧。',
+    n2s: '不到半帧',
+    n2: '高潮段的快切用的是实测拍点，4 刀都落在重拍 13 毫秒以内。',
+    steps: [
+      ['听', '实测速度精确到 0.001 BPM，找出小节、高潮、间歇和重拍。', 'kadian brief'],
+      ['剪', '按整小节拼接音乐，节拍网格不会断。', 'kadian conform'],
+      ['拼', '按镜头表逐帧拼出成片，带转场和字幕。', 'kadian assemble'],
+      ['查', '逐个检查剪切点有没有卡在拍上，有偏差就修。', 'kadian check'],
+    ],
+    foot: 'MIT 协议 · Python 3.9+ · 只依赖 NumPy 和 FFmpeg · 支持 Claude Code、Codex、Cursor、Gemini CLI',
+  },
+}[LANG];
+
+const $ = id => document.getElementById(id);
+$('h1').innerHTML = T.h1; $('lede').innerHTML = T.lede;
+$('ctitle').textContent = T.ctitle; $('cmeta').textContent = T.cmeta;
+$('n1s').textContent = T.n1s; $('n1').textContent = T.n1;
+$('n2s').textContent = T.n2s; $('n2').textContent = T.n2;
+$('foot').textContent = T.foot;
+const lg = ['ok','loose','off'].map((k,i)=>`<span><i style="background:var(--${k})"></i>${T.legend[i]}</span>`).join('')
+  + `<span><i class="dia"></i>${T.legend[3]}</span><span><i class="miss"></i>${T.legend[4]}</span>`;
+$('legend').innerHTML = lg;
+
+/* step glyphs: simple 30px line drawings */
+const G = [
+  '<path d="M4 15h2M9 10v10M14 6v18M19 11v8M24 13v4" stroke="#1D1D1F" stroke-width="2" stroke-linecap="round"/>',
+  '<path d="M4 9h9M4 21h9M17 9h9M17 21h9" stroke="#C7C7CC" stroke-width="2" stroke-linecap="round"/><path d="M15 4v22" stroke="#1D1D1F" stroke-width="2" stroke-linecap="round"/><rect x="4" y="12" width="9" height="6" rx="1.5" fill="#1D1D1F"/><rect x="17" y="12" width="9" height="6" rx="1.5" fill="#1D1D1F"/>',
+  '<rect x="3" y="8" width="8" height="14" rx="2" fill="#1D1D1F"/><rect x="12.5" y="8" width="6" height="14" rx="2" fill="#636368"/><rect x="20" y="8" width="7" height="14" rx="2" fill="#C7C7CC"/>',
+  '<rect x="4" y="5" width="22" height="20" rx="4" stroke="#1D1D1F" stroke-width="2" fill="none"/><path d="M10 15.5l3.5 3.5L20.5 11" stroke="#248A3D" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+];
+$('steps').innerHTML = T.steps.map((s,i)=>`<div class="step"><svg viewBox="0 0 30 30" fill="none">${G[i]}</svg><h3>${s[0]}</h3><p>${s[1]}</p><code>${s[2]}</code></div>`).join('');
+
+/* ---------- timeline ---------- */
+const K = window.KD, W = 984, DUR = K.dur, FPS = K.fps;
+const X = t => t / DUR * W;
+const NS = 'http://www.w3.org/2000/svg';
+const svg = $('tl');
+let defs = '', body = '';
+
+// seeded random
+function rng(seed){ let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+// ridge path across [x0, x0+w], baseline y, amplitude a
+function ridge(x0, w, y, a, seed, rough, peak){
+  const r = rng(seed), n = 48, ph = [r()*6, r()*6, r()*6];
+  let d = `M${x0} ${y+200}`;
+  for (let i = 0; i <= n; i++){
+    const u = i / n, x = x0 + u * w;
+    let h = Math.sin(u*3.1+ph[0])*0.5 + Math.sin(u*7.3+ph[1])*0.28 + Math.sin(u*17+ph[2])*0.12*rough + (r()-.5)*0.08*rough;
+    if (peak != null) h += Math.max(0, 1 - Math.abs(u - peak) * 3.2) * 1.5;
+    d += `L${x.toFixed(1)} ${(y - h * a).toFixed(1)}`;
+  }
+  return d + `L${x0+w} ${y+200}Z`;
+}
+
+const P = {
+  dawn:   {sky:['#E9B9A4','#F8E3D2'], sun:'#FFF6EC', sunY:.52, layers:['#A79AB0','#76698A','#4A4260'], peak:.42},
+  lake:   {sky:['#A9C8DE','#E4EEF5'], layers:['#86A4B9','#557489','#2F4B5F'], lake:'#8DB4CB'},
+  volcano:{sky:['#EFA07E','#F9D7B6'], sun:'#FFF1DE', sunY:.40, layers:['#8B6A79','#5C4556','#35283A'], peak:.55, cone:true},
+  still:  {sky:['#B9CCD8','#EBF1F5'], layers:['#93A8B4','#677D89','#40535E'], lake:'#B7CBD6'},
+  sunset: {sky:['#D9775C','#F3B887'], sun:'#FFE4C2', sunY:.62, layers:['#8A5462','#5A3343','#2E1B27'], peak:.6},
+  peyto:  {sky:['#C3DBEC','#EDF4F9'], layers:['#9AAABA','#62778A','#3C4F60'], lake:'#5BAFB0', peak:.35},
+};
+const order = ['dawn','lake','volcano','still','dawn','sunset','lake','still','peyto','volcano'];
+const frames = [0,129,189,252,307,433,615,630,645,661,755];
+
+// layout
+const BY = 34, SY = 44, SH = 118, BAND = 186, BH = 96, WMID = BAND + BH/2;
+const GAP = 3;
+
+frames.slice(0,-1).forEach((f0, i) => {
+  const f1 = frames[i+1], x0 = X(f0/FPS) + (i ? GAP/2 : 0), x1 = X(f1/FPS) - GAP/2, w = x1 - x0;
+  const p = P[order[i]], id = 'c'+i, sw = Math.max(w, 210), sx = x0 + w/2 - sw/2;
+  defs += `<clipPath id="${id}"><rect x="${x0.toFixed(1)}" y="${SY}" width="${w.toFixed(1)}" height="${SH}" rx="${Math.min(10, w/2).toFixed(1)}"/></clipPath>`;
+  defs += `<linearGradient id="g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky[0]}"/><stop offset="1" stop-color="${p.sky[1]}"/></linearGradient>`;
+  let g = `<g clip-path="url(#${id})"><rect x="${sx}" y="${SY}" width="${sw}" height="${SH}" fill="url(#g${i})"/>`;
+  if (p.sun) g += `<circle cx="${sx + sw*0.62}" cy="${SY + SH*p.sunY}" r="13" fill="${p.sun}" opacity=".9"/>`;
+  const horizon = SY + SH * (p.lake ? .66 : .86);
+  const seed = 11 + order.indexOf(order[i]) * 97;
+  p.layers.forEach((c, k) => {
+    const y = horizon - (p.layers.length - 1 - k) * -6 - (2 - k) * 14;
+    const a = [26, 20, 12][k] * (p.cone && k === 0 ? 1.2 : 1);
+    const pk = k === 0 ? p.peak : null;
+    g += `<path d="${ridge(sx, sw, y, a, seed + k*31, k === 0 ? 1.4 : 0.8, pk)}" fill="${c}"/>`;
+  });
+  if (p.lake){
+    g += `<rect x="${sx}" y="${horizon}" width="${sw}" height="${SY+SH-horizon}" fill="${p.lake}"/>`;
+    for (let j = 0; j < 4; j++) g += `<rect x="${sx + sw*(0.18 + j*0.17)}" y="${horizon + 8 + j*8}" width="${sw*0.16}" height="1.2" fill="#fff" opacity=".45"/>`;
+  }
+  g += `</g>`;
+  body += g;
+});
+
+// section bands
+const shade = {silent:'#F5F5F7', low:'#F0F0F3', high:'#E8E8ED', peak:'#DCDCE1', mid:'#EDEDF0'};
+K.sections.forEach(s => {
+  if (s.energy === 'silent') return;
+  const x0 = X(s.a) + 1.5, x1 = Math.min(X(s.b), W) - 1.5;
+  body += `<rect x="${x0.toFixed(1)}" y="${BAND}" width="${(x1-x0).toFixed(1)}" height="${BH}" rx="10" fill="${shade[s.energy]}"/>`;
+  const name = T.sec[s.en];
+  if (name) body += `<text x="${(x0+2).toFixed(1)}" y="${BAND+BH+26}" font-size="13" font-weight="600" fill="#636368">${name}</text>`;
+});
+
+// waveform
+const env = K.env, hz = K.envHz, step = 3;
+for (let x = 0; x < W; x += step){
+  const t0 = x / W * DUR, t1 = (x + step) / W * DUR;
+  let m = -120;
+  for (let i = Math.floor(t0*hz); i < Math.ceil(t1*hz) && i < env.length; i++) m = Math.max(m, env[i]);
+  let a = Math.max(0, (m + 48) / 30); a = Math.min(1, a) ** 1.3;
+  const h = Math.max(a * (BH/2 - 10), m > -90 ? 0.8 : 0);
+  if (h <= 0) continue;
+  body += `<rect x="${x+0.5}" y="${(WMID-h).toFixed(1)}" width="1.8" height="${(2*h).toFixed(1)}" rx=".9" fill="#1D1D1F" opacity=".78"/>`;
+}
+
+// beat ticks under bands
+K.beats.forEach((b, i) => {
+  const down = i % 4 === 0;
+  body += `<rect x="${(X(b)-0.5).toFixed(1)}" y="${BAND+BH+4}" width="1" height="${down?7:4}" fill="${down?'#86868B':'#C7C7CC'}"/>`;
+});
+
+// big hits + missed hit
+const hits = K.acc.filter(a => a[1] === 1).map(a => a[0]);
+const missed = K.missed.map(m => m.t);
+hits.forEach(t => {
+  const isMiss = missed.some(m => Math.abs(m - t) < 0.05), x = X(t), y = BAND;
+  body += isMiss
+    ? `<rect x="${x-5}" y="${y-5}" width="10" height="10" rx="1.5" transform="rotate(45 ${x} ${y})" fill="#fff" stroke="#D70015" stroke-width="2"/>`
+    : `<rect x="${x-5}" y="${y-5}" width="10" height="10" rx="1.5" transform="rotate(45 ${x} ${y})" fill="#1D1D1F" stroke="#fff" stroke-width="2"/>`;
+});
+
+// cut markers
+const col = {ok:'#248A3D', loose:'#B25000', off:'#D70015'};
+const cuts = K.events.filter(e => e.kind === 'cut');
+cuts.forEach(e => {
+  const x = X(e.f / FPS);
+  body += `<rect x="${(x-0.75).toFixed(1)}" y="${BY+2}" width="1.5" height="${BAND - BY - 2}" fill="${col[e.v]}" opacity="${e.v==='ok'?.55:.9}"/>`;
+});
+// labels: singles for the verse cuts and the drop entry, one label for the fast cluster
+const fmt = ms => `${Math.round(Math.abs(ms))} ms`;
+cuts.filter(e => e.f < 600).forEach(e => {
+  const x = X(e.f / FPS);
+  body += `<text x="${x.toFixed(1)}" y="${BY-4}" text-anchor="middle" font-size="13" font-weight="600" fill="${col[e.v]}" style="font-variant-numeric:tabular-nums">${fmt(e.ms)}</text>`;
+});
+const cl = cuts.filter(e => e.f >= 600), cx0 = X(cl[0].f/FPS), cx1 = X(cl[cl.length-1].f/FPS);
+body += `<text x="${((cx0+cx1)/2).toFixed(1)}" y="${BY-4}" text-anchor="middle" font-size="13" font-weight="600" fill="${col.ok}">${T.cluster}</text>`;
+
+svg.innerHTML = `<defs>${defs}</defs>${body}`;
+document.fonts.ready.then(() => { document.title = 'H=' + Math.ceil(document.documentElement.scrollHeight); });
+</script>
+</body>
+</html>
